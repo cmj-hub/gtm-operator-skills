@@ -10,6 +10,8 @@
 - A paste-one-line install at the top of the README.
 
 ### Changed
+- Suite `setup` skill checks for `gtm/member-brief.json` and points members at the Operator Pass member-brief checker.
+- Suite `next` skill can name the member-brief file and guided jobs after the public pack ladder.
 - Every pack skill description now leads with the phrases a user types and ends with `For X, see Y.` boundaries. Skill bodies are unchanged.
 - README restructured: install, pack table, skills by outcome, then the free-first ladder.
 - Pack READMEs said the suite installs "all ten"; it installs seventeen.

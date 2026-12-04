@@ -15,7 +15,7 @@ Seventeen packs read one `brand-config.json` and one `SOUL.md` at the project ro
 
 Copy this list and tick it in order.
 
-- [ ] 1. Read `brand-config.json` and `SOUL.md` if they exist. List which shared fields are filled and which are empty.
+- [ ] 1. Read `brand-config.json` and `SOUL.md` if they exist. If `gtm/member-brief.json` exists, run the Operator Pass member-brief checker when that plugin is installed (`node …/member-brief/brief.mjs check`). A confirmed brief fills company, buyer role and segment; skip those questions. List which shared fields are filled and which are empty.
 - [ ] 2. Ask only for the empty fields, in one message (below). If `$ARGUMENTS` is `refresh`, show the current values and ask which to change.
 - [ ] 3. Write the answers. Merge at the field level: keep every other key, never rewrite the file from scratch, and ask before changing a field that already has a value.
 - [ ] 4. Create the `gtm/` folder at the project root if it is missing. Packs save their drafts there.
