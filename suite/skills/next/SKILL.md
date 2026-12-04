@@ -14,8 +14,12 @@ Read the project's state and name one command. Do not do the pack's work here.
 ## Read
 
 - `brand-config.json` at the project root (keys below).
+- `gtm/member-brief.json` when present: a confirmed brief counts for company and ICP on step 0.
 - `gtm/` at the project root (file names below).
 - `drafts/` for founder posts.
+
+When the Operator Pass plugin is installed and you start the named pack,
+call `jmc_job_start` then `jmc_job_step` (see that plugin's `skills/gtm-operator/jobs.md`). Pack commands stay `/psp:psp`, not `/jmc-psp`.
 
 ## Walk the suite in order
 
