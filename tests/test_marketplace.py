@@ -85,6 +85,15 @@ class MarketplaceTest(unittest.TestCase):
         for repo in re.findall(r"npx skills add (\S+)", README):
             self.assertIn(repo, repos)
 
+    def test_setup_and_next_use_member_brief_and_guided_jobs(self):
+        setup = (ROOT / "suite" / "skills" / "setup" / "SKILL.md").read_text()
+        nxt = (ROOT / "suite" / "skills" / "next" / "SKILL.md").read_text()
+        self.assertIn("gtm/member-brief.json", setup)
+        self.assertIn("member-brief", setup)
+        self.assertIn("gtm/member-brief.json", nxt)
+        self.assertIn("jmc_job_start", nxt)
+        self.assertIn("jmc_job_step", nxt)
+
 
 if __name__ == "__main__":
     unittest.main()
