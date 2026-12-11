@@ -193,6 +193,11 @@ class Question(unittest.TestCase):
             "Can you tell me whether this company accepts deposits?",
             "Is this company a bank, credit union or lender?",
             "Does it accept customer deposits?",
+            "Tell me whether this company is a deposit-taking bank.",
+            "Please tell me if this company accepts deposits.",
+            "Based on its product pages, which may be outdated, is this company a deposit-taking bank?",
+            "When assessing its primary business, is this company a deposit-taking bank?",
+            "Where information is available, does this company accept customer deposits?",
         )
         for text in passes:
             with self.subTest(text=text):
@@ -207,6 +212,14 @@ class Question(unittest.TestCase):
             "Please describe what this company sells",
             "Can you tell me what this company sells?",
             "Could you please explain what this company does?",
+            "Please can you describe what this company sells?",
+            "Please could you explain what this company does?",
+            "When it comes to deposits, what does this company offer?",
+            "How, if at all, does this company take deposits?",
+            "Which, if any, banks does this company own?",
+            "Based on its website, what, if anything, does this company sell?",
+            "Who, in your view, owns this company?",
+            "When was this company founded?",
         )
         for text in refuses:
             with self.subTest(text=text):

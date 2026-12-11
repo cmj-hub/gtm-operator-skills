@@ -69,6 +69,9 @@ CONTRACTIONS.update({"can't", "won't", "shan't"})
 OPEN_WORDS = {"what", "which", "who", "whom", "whose", "why", "where", "when", "how",
               "describe", "explain", "list", "summarize", "summarise", "outline", "tell", "name",
               "identify", "give", "provide"}
+ASIDE_WORDS = {"when", "where", "while", "which", "who", "whose"}
+# "Tell me whether ..." asks for a yes or no, not a description.
+BINARY_ASK = re.compile(r"^(?:tell|let)\s+(?:me|us)\s+(?:know\s+)?(?:whether|if)\b")
 # A describe-request asks a person to describe the company ("Can you describe what this company
 # sells?"). "They" usually means the company, and "tell me whether" is still a yes/no ask, so
 # neither is one; a capability question ("Can this platform tell whether ...") has no person subject.
@@ -245,17 +248,30 @@ def question_clause(text: str) -> tuple:
     after each comma): an auxiliary means yes/no, an open question word or an instruction means
     open-ended, anything else ("Based on its website,") is context and the walk goes on.
     Returns ("yes/no" | "open" | "undecided", clause)."""
-    clauses = [text] + [text[i + 1:] for i, ch in enumerate(text) if ch == ","]
-    for clause in clauses:
-        words = [w.lower() for w in re.findall(r"[A-Za-z']+", clause)]
+    def words_of(part):
+        words = [w.lower() for w in re.findall(r"[A-Za-z']+", part)]
         while words and words[0] == "please":
             words = words[1:]
-        if not words:
-            continue
+        return words
+
+    segments = text.split(",")
+    clauses = []  # (words to the end of the text, words in this comma segment)
+    for i in range(len(segments)):
+        words = words_of(",".join(segments[i:]))
+        if words:
+            clauses.append((words, words_of(segments[i])))
+    for index, (words, segment) in enumerate(clauses):
         if words[0] in OPENERS | CONTRACTIONS:
-            return "yes/no", clause.strip()
+            return "yes/no", " ".join(words)
+        if BINARY_ASK.match(" ".join(words)):
+            return "yes/no", " ".join(words)
         if words[0] in OPEN_WORDS:
-            return "open", clause.strip()
+            # An aside such as "When assessing its business," or ", which may be outdated,"
+            # is context when a later clause asks the yes/no question. "How, if at all," is not.
+            aside = words[0] in ASIDE_WORDS and len(segment) > 1
+            later = any(w[0] in OPENERS | CONTRACTIONS for w, _ in clauses[index + 1:])
+            if not (aside and later):
+                return "open", " ".join(words)
     return "undecided", text
 
 
