@@ -1027,6 +1027,12 @@ class TenthReviewRegressions(unittest.TestCase):
             with self.subTest(raw=raw, last=last):
                 self.cli_value("first_name", raw, last, OK, want)
 
+    def test_comma_before_a_surname_suffix(self):
+        for last in ("Smith, Jr.", "Smith, PhD", "Smith,Jr", "Smith , III"):
+            with self.subTest(last=last):
+                self.cli_value("first_name", "John Smith", last, OK, "John")
+                self.cli_value("first_name", "Smith, John", last, OK, "John")
+
     def test_compound_legal_forms_are_removed_whole(self):
         for raw in ("Acme GmbH & Co. KG", "ACME GMBH & CO. KG", "Acme GmbH & Co KG", "Acme Ltd & Co"):
             with self.subTest(raw=raw):

@@ -324,7 +324,7 @@ def _clean_first_name(raw: str, last_name: str = "",
         return hold("a role or company in the name field")
     # Compare the surname clue in the same form as the name: NFC, and without a
     # generational suffix or credential ("Smith Jr." is the surname Smith).
-    last_words = unicodedata.normalize("NFC", " ".join((last_name or "").split())).lower().split()
+    last_words = unicodedata.normalize("NFC", (last_name or "").replace(",", " ")).lower().split()
     while len(last_words) > 1 and post_key(last_words[-1]) in POSTNOMINALS:
         last_words.pop()
     last = " ".join(last_words)
