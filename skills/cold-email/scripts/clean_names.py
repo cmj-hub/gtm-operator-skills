@@ -356,10 +356,17 @@ def _clean_first_name(raw: str, last_name: str = "",
         return hold("a role or company in the name field")
     if len(parts) == 2:
         # "Last, First" unless the last_name column says the other way round.
+        def bare(part):  # the component without a trailing suffix or credential
+            words = part.split()
+            while len(words) > 1 and post_key(words[-1]) in POSTNOMINALS:
+                words.pop()
+            return " ".join(words).lower()
+
+        right_is_surname = bool(last) and bare(parts[1]) == last
         left_has_title = key_of(parts[0].split()[0]) in HONORIFICS
-        if left_has_title and (not last or parts[1].lower() != last):
+        if left_has_title and not right_is_surname:
             return hold("title conflicts with comma order, order unclear")
-        chosen = parts[0] if last and parts[1].lower() == last else parts[1]
+        chosen = parts[0] if right_is_surname else parts[1]
     else:
         chosen = parts[0]
 

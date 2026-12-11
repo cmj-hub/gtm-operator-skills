@@ -1014,6 +1014,12 @@ class TenthReviewRegressions(unittest.TestCase):
                 value = json.loads(result.stdout)["results"][0]["company"]
                 self.assertEqual(value["status"], HOLD)
 
+    def test_comma_order_compares_the_surname_without_its_suffix(self):
+        for raw in ("John, Smith Jr.", "John, Smith III", "John, Smith PhD", "John, Smith"):
+            with self.subTest(raw=raw):
+                self.cli_value("first_name", raw, "Smith", OK, "John")
+        self.cli_value("first_name", "Smith Jr., John", "Smith", OK, "John")
+
     def test_placeholders_hold_after_extraction(self):
         for raw, last in (("Unknown Smith", "Smith"), ("Smith, Unknown", ""), ("Dr. Unknown", ""),
                           ("Unknown, PhD", ""), ("Mr. N/A", "")):
