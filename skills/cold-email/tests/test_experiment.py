@@ -169,6 +169,12 @@ class ReviewFixes(unittest.TestCase):
                           about=["copy"], **NOT_SIGNIFICANT))
         self.assertTrue(any(r.startswith("claim outside the test") for r in rs))
 
+    def test_uneven_arms_cannot_call_a_winner(self):
+        sparse = dict(baseline={"sent": 200, "positive_replies": 1},
+                      variant={"sent": 20000, "positive_replies": 9})
+        rs = reasons(card(conclusion="baseline wins", min_sent_per_arm=200, **sparse))
+        self.assertTrue(any(r.startswith("arms too uneven") for r in rs))
+
     def test_huge_integer_exits_2(self):
         result = run(["--stdin"], stdin='{"min_sent_per_arm": 1' + "0" * 5000 + '}')
         self.assertEqual(result.returncode, 2)

@@ -23,7 +23,9 @@ The readout (both arms' sent and positive_replies) is refused when:
   8. it makes a call before both arms reach the floor, or with no counts
   9. it calls a winner on fewer than 10 positive replies in all
  10. it calls a winner when a two-sided two-proportion z-test gives
-     p of 0.05 or more
+     p of 0.05 or more, or when the arms are so uneven that the smaller
+     arm expects under 5 positives at the pooled rate (the z-test does
+     not hold there)
  11. the call runs against the counts (the other arm is ahead, or "no
      difference" on a significant gap)
  12. the call (a winner or "no difference") claims something the test
@@ -64,6 +66,7 @@ MAX_INPUT_BYTES = 2_000_000
 DEFAULT_FLOOR = 300
 HARD_MIN_FLOOR = 200
 MIN_POSITIVES = 10
+MIN_EXPECTED = 5  # expected positives in the smaller arm for the z-test to hold
 ALPHA = 0.05
 
 TYPES = {"list", "copy", "offer", "combined"}
@@ -88,6 +91,7 @@ FIXES = [
     ("concluded early", "clear conclusion and keep both arms running to the floor"),
     ("too few positive replies", "keep running, or call it no difference"),
     ("not significant", "call it no difference, or keep running with a higher floor"),
+    ("arms too uneven", "send the smaller arm until it expects 5 or more positives, or call it no difference"),
     ("call contradicts the counts", "make the call the counts support"),
     ("claim outside the test", "claim only what this test varied; test the rest on its own"),
 ]
@@ -197,6 +201,14 @@ def two_proportion_p(a: dict, b: dict) -> float:
     return math.erfc(abs(z) / math.sqrt(2))
 
 
+def expected_small_arm(a: dict, b: dict) -> float:
+    n1, n2 = a["sent"], b["sent"]
+    if not n1 or not n2:
+        return 0.0
+    pooled = (a["positive_replies"] + b["positive_replies"]) / (n1 + n2)
+    return pooled * min(n1, n2)
+
+
 def rate(a: dict) -> float:
     return a["positive_replies"] / a["sent"] if a["sent"] else 0.0
 
@@ -257,7 +269,8 @@ def check(data: dict) -> dict:
                  if a["sent"] < floor]
         stage = "running" if short else "readout"
         leader = "variant wins" if rate(variant) > rate(baseline) else "baseline wins"
-        callable_gap = positives >= MIN_POSITIVES and p < ALPHA
+        expected = expected_small_arm(baseline, variant)
+        callable_gap = positives >= MIN_POSITIVES and expected >= MIN_EXPECTED and p < ALPHA
         suggested = "" if short else (leader if callable_gap else "no difference")
         readout = dict(baseline_rate=round(rate(baseline), 4), variant_rate=round(rate(variant), 4),
                        p_value=round(p, 4), positives=positives)
@@ -266,6 +279,9 @@ def check(data: dict) -> dict:
         elif call in ("variant wins", "baseline wins"):
             if positives < MIN_POSITIVES:
                 reasons.append(f"too few positive replies to call a winner: {positives} (need {MIN_POSITIVES})")
+            elif expected < MIN_EXPECTED:
+                reasons.append(f"arms too uneven to call a winner: the smaller arm expects "
+                               f"{expected:.1f} positives (need {MIN_EXPECTED})")
             elif p >= ALPHA:
                 reasons.append(f"not significant: p = {p:.2f}")
             elif call != leader:

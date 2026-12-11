@@ -52,7 +52,7 @@ Report:
 ## What a test can and cannot say
 
 - Before the floor, there is no call. Watching a test and stopping when it looks good finds winners that are not there.
-- Under 10 positive replies in all, or p of 0.05 or more, the call is "no difference". That is a result: keep the cheaper arm.
+- Under 10 positive replies in all, p of 0.05 or more, or arms so uneven that the smaller arm expects under 5 positives at the pooled rate, the call is "no difference". That is a result: keep the cheaper arm.
 - A list test says nothing about copy, and the reverse. A combined test cannot say which change won; turn its lead into a single-variable test.
 
 ## References
