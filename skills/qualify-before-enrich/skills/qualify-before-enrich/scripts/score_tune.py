@@ -59,8 +59,8 @@ LABELS = {"yes", "no"}
 
 OPENERS = {"is", "are", "was", "were", "does", "do", "did", "has", "have", "had",
            "can", "could", "will", "would", "should", "might", "may", "must"}
-# A conservative syntax gate, not a natural-language parser. Keep exclusions and
-# simple paired customer groups separate from coordinated fit predicates.
+# A conservative syntax gate, not a natural-language parser. Mask only bounded
+# noun phrases, never an entire suffix that could contain another predicate.
 TWO_THINGS = [
     re.compile(r"\b(?:and|or)\b", re.I),
     re.compile(r"\bas well as\b", re.I),
@@ -68,16 +68,33 @@ TWO_THINGS = [
 ]
 PAIRED_GROUP = re.compile(
     r"\b(?:to|for|of|with|between)\s+both\s+[\w-]+\s+and\s+[\w-]+(?=[?.!,;]|$)", re.I)
+EXCLUSION = re.compile(
+    r",\s*not\s+(?:a|an|the)\s+[\w-]+"
+    r"(?:\s+or\s+(?:(?:a|an|the)\s+)?[\w-]+)*(?=[?.!,;]|$|\s+(?:and|or)\b)", re.I)
+LOCATION_NAME = re.compile(
+    r"\b(?:in|within)\s+[A-Z][\w-]*(?:\s+[A-Z][\w-]*)*"
+    r"\s+and\s+[A-Z][\w-]*(?:\s+[A-Z][\w-]*)*(?=[?.!,;]|$|\s+(?:and|or)\b)")
+CATEGORY_PHRASE = re.compile(
+    r"\b(?:research\s+and\s+development|mergers\s+and\s+acquisitions|"
+    r"training\s+and\s+certification)(?:\s+advisory)?"
+    r"\s+(?:services|software|products)\b", re.I)
 CONTRACTIONS = {word + "n't" for word in OPENERS if word not in {"can", "will", "may"}}
 CONTRACTIONS.update({"can't", "won't", "shan't"})
 
 
 def compound_question(text: str) -> bool:
-    if re.search(r"\?.*\?", text):
+    if re.search(r"\?.*\?|;", text):
         return True
-    # A comma-led exclusion describes the no case, not a second fit condition.
-    predicate = re.split(r",\s*not\b", text, maxsplit=1, flags=re.I)[0]
+    # A simple exclusion describes the no case. Leave subsequent conjunctions
+    # and clauses visible, including those without another auxiliary.
+    predicate = EXCLUSION.sub("", text)
     predicate = PAIRED_GROUP.sub("customer group", predicate)
+    predicate = LOCATION_NAME.sub("in location", predicate)
+
+    # Recognize conventional noun compounds with a shared category head. Do
+    # not assume arbitrary words around a conjunction are nouns rather than
+    # verbs: that would hide shared-auxiliary predicates again.
+    predicate = CATEGORY_PHRASE.sub("category", predicate)
     return any(pattern.search(predicate) for pattern in TWO_THINGS)
 
 
@@ -270,6 +287,8 @@ def check(data: dict) -> dict:
             reasons.append(f"round {n} lists a domain twice: label each company once")
         if not s["version"]:
             reasons.append(f"round {n} names no question version")
+        if r["text"] and r["text"] != question["text"]:
+            reasons.append(f"round {n} tested different question text from the current question")
         if s["labelled"] < min_rows:
             reasons.append(f"round {n} has {s['labelled']} labelled rows (need {min_rows})")
         if s["labelled"] and s["agreement"] + 1e-9 < floor:
@@ -308,6 +327,7 @@ def check(data: dict) -> dict:
 
 
 FIX_RULES = [
+    (re.compile(r"^round \d+ tested different question text"), "run two fresh rounds on the current question text"),
     (re.compile(r"^round \d+ lists a domain twice"), "keep one row per company in each round"),
     (re.compile(r"^round \d+ names no question version"), "set question_version on the round"),
     (re.compile(r"^round \d+ has \d+ labelled rows"), "label more rows in that round, or add a fresh batch"),

@@ -100,6 +100,49 @@ class Question(unittest.TestCase):
         q = dict(QUESTION, text="Is this company a deposit-taking bank, not a lender or a vendor?")
         self.assertFalse(has(draft(question=q), "asks about two things"))
 
+    def test_conditions_after_exclusions_are_refused(self):
+        for text in (
+            "Is this company a bank, not a lender, and based in Canada?",
+            "Is this company a bank, not a lender, and does it employ over 100 people?",
+            "Is this company a bank, not a lender and based in Canada?",
+        ):
+            with self.subTest(text=text):
+                result = score(draft(question=dict(QUESTION, text=text)))
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("asks about two things", result.stdout)
+
+    def test_semicolon_clauses_are_refused(self):
+        for text in (
+            "Does this company hold deposits; does it sell software?",
+            "Is this company a bank; does it employ over 100 people?",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(score(draft(question=dict(QUESTION, text=text))).returncode, 1)
+
+    def test_single_service_and_product_noun_phrases_pass(self):
+        for text in (
+            "Does this company provide mergers and acquisitions advisory services?",
+            "Does this company sell research and development software?",
+            "Does this company provide research and development services?",
+            "Does this company offer training and certification services?",
+        ):
+            with self.subTest(text=text):
+                result = score(draft(question=dict(QUESTION, text=text)))
+                self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_conjunction_inside_location_name_passes(self):
+        text = "Is this company headquartered in Trinidad and Tobago?"
+        self.assertEqual(score(draft(question=dict(QUESTION, text=text))).returncode, 0)
+
+    def test_noun_phrases_do_not_hide_added_predicates(self):
+        for text in (
+            "Does this company provide research and development services and employ people?",
+            "Does this company provide research and sell software?",
+            "Is this company headquartered in Trinidad and Tobago and profitable?",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(score(draft(question=dict(QUESTION, text=text))).returncode, 1)
+
     def test_shared_auxiliary_compounds_and_alternatives_refused(self):
         for text in (
             "Does this company sell software and employ more than 100 people?",
@@ -201,6 +244,28 @@ class Rounds(unittest.TestCase):
     def test_tested_version_must_be_the_current_question(self):
         data = draft(rounds=[rnd("a", version="v1"), rnd("b", version="v1")])
         self.assertTrue(has(data, "the question is v2 but the last two rounds tested v1"))
+
+    def test_version_cannot_hide_mismatched_tested_text(self):
+        for indexes in ((0,), (1,), (0, 1)):
+            with self.subTest(indexes=indexes):
+                data = draft()
+                for index in indexes:
+                    data["rounds"][index]["question"] = "Does this company sell payroll software?"
+                result = score(data)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("tested different question text", result.stdout)
+                self.assertTrue(result.stdout.strip().splitlines()[-1].startswith("Next:"))
+
+    def test_version_and_matching_tested_text_pass(self):
+        data = draft()
+        for item in data["rounds"]:
+            item["question"] = QUESTION["text"]
+        self.assertEqual(score(data).returncode, 0)
+
+    def test_earlier_tested_text_does_not_block_current_rounds(self):
+        earlier = rnd("x", version="v1")
+        earlier["question"] = "Does this company sell payroll software?"
+        self.assertTrue(tune.check(draft(rounds=[earlier, rnd("a"), rnd("b")]))["ok"])
 
     def test_missing_current_version_cannot_approve_changed_wording(self):
         data = draft()

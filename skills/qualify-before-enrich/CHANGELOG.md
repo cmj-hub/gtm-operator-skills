@@ -3,6 +3,9 @@
 ## Unreleased: tune mode
 
 ### Fixed
+- Keep later fit conditions visible after comma-led exclusions and refuse semicolon-separated clauses.
+- Accept capitalized location names and supported conventional noun compounds under a shared service or product category; keep other coordinated predicates refused.
+- Check explicit tested question text in each of the final two rounds even when a matching version is supplied.
 - Refuse shared-auxiliary compound predicates and category alternatives while accepting names containing "Both", single paired customer groups and contracted auxiliaries.
 - Require a current question version for versioned rounds; normalize a trailing domain root dot before duplicate and freshness checks.
 - Sanitize JSON integer-limit failures and CLI parse errors as exit 2 without input echo or traceback.
