@@ -5,7 +5,7 @@
 ### Fixed
 - "Smith & Co", "Smith & Co." and "Quill Bros." clean to "Smith & Co" and "Quill Bros"; other company values that end in a connector or punctuation hold.
 - Standalone role and department labels use the existing compound vocabulary and hold with or without a surname; confirmed surname exemptions remain.
-- Attached and spaced ampersand or plus connectors before Co stay with Co after legal suffix removal. Cleaned companies ending in a connector or punctuation hold for review, including terminal periods and brackets.
+- Attached and spaced ampersand or plus connectors before Co stay with Co after legal suffix removal. Cleaned companies ending in a connector or punctuation hold for review, including terminal periods; a balanced closing bracket ("Acme (UK)") is kept.
 - Exact confirmed surname tails are removed before compound given-name checks, so Mary Ann Smith with surname Smith becomes Mary Ann; role, initial, casing and configured word-limit checks still apply.
 - Compound given names with a separate surname stay whole, with interior lowercase particles and existing casing checks. The maximum defaults to two given words, not counting particles such as "del" (so "Maria del Carmen" passes and "Mary Ann Smithson" holds), and is settable. Role and department words still hold compounds; names without a surname keep the prior structural checks.
 - First-name fields hold unaccounted extra words instead of approving role phrases or guessing away middle words. Confirmed surnames, comma order and recognized suffixes remain supported.
@@ -17,6 +17,7 @@
 - Dotted supported credentials clean like undotted forms in first names and hold in company fields; personal initials such as J.R. remain distinct from Jr.
 - Company ordinals II, III and IV stay with commercial words or a removed legal suffix. Other credentials and the contact's own name still hold. Leading-honorific brands remain manual-review holds, documented in list mode.
 - Confirmed surnames such as Sales, Head and Jobs no longer trigger role holds in supported full-name formats; roles elsewhere and company suffixes still hold.
+- The contact's-own-name company check compares names in one Unicode form and one apostrophe form ("O'Neil" and "O’Neil" match).
 - Company suffix removal holds results with unbalanced parentheses instead of approving a malformed merge field.
 - Every name-cleaner bad-input exit ends with a sanitized corrective `Next:` line on stderr.
 - Spaced dotted acronyms remain intact when their tail resembles a legal suffix.

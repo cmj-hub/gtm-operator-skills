@@ -226,7 +226,9 @@ def load_rows(path: Optional[Path], text: Optional[str] = None) -> Tuple[List[Di
 # ----------------------------------------------------------------------------
 
 def key_of(token: str) -> str:
-    """Lower-case a token with its periods, commas and brackets removed."""
+    """Lower-case a token with its periods, commas and brackets removed, in NFC with
+    one apostrophe form, so imported fields compare alike."""
+    token = unicodedata.normalize("NFC", token).replace("\u2019", "'")
     return re.sub(r"[.,()]", "", token).lower()
 
 
@@ -578,7 +580,8 @@ def clean_company(raw: str, first_name: str = "", last_name: str = "",
         words = name.split()
     if not name:
         return hold("empty after removing the legal suffix or punctuation")
-    if (unicodedata.category(name[-1])[0] in {"P", "S"}
+    # A closing bracket already passed the balance check above ("Acme (UK)").
+    if ((unicodedata.category(name[-1])[0] in {"P", "S"} and name[-1] not in ")]")
             or name.split()[-1].lower() in {"and", "or"}):
         return hold("ends in a connector or punctuation")
     if name.lower() in COMPANY_PLACEHOLDERS:

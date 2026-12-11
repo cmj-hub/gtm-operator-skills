@@ -975,9 +975,7 @@ class TenthReviewRegressions(unittest.TestCase):
     def test_dangling_connectors_and_punctuation_hold(self):
         for raw in ("Smith&", "Smith +", "Smith & Inc", "Smith + LLC", "Smith!",
                     "Smith?", "Smith/", "Smith and", "Smith or", "Smith…", "Smith_",
-                    "Acme R.O.S.A.", "Smith & C. O.",
-                    "Acme (Europe) LLC", "Acme ((Europe)) LLC", "ACME (ABC-TECH) LLC",
-                    "ACME (EUROPE) LLC", "ACME [EUROPE] LLC", "ACME (MCDONALD) LLC"):
+                    "Acme R.O.S.A.", "Smith & C. O.", "Acme (Europe", "Acme Europe)"):
             with self.subTest(raw=raw):
                 self.cli_value("company", raw)
 
@@ -996,6 +994,25 @@ class TenthReviewRegressions(unittest.TestCase):
                 self.cli_value("first_name", raw, last, OK, cleaned)
         # a compound word that matches any surname word is unresolved
         self.cli_value("first_name", "John Smith", "Smith-Jones")
+
+    def test_balanced_regional_qualifiers_clean(self):
+        for raw, want in (("Acme (UK) Ltd", "Acme (UK)"), ("Acme (UK)", "Acme (UK)"),
+                          ("Acme (Europe) LLC", "Acme (Europe)"), ("ACME (EUROPE) LLC", "Acme (Europe)"),
+                          ("ACME (MCDONALD) LLC", "Acme (McDonald)")):
+            with self.subTest(raw=raw):
+                self.cli_value("company", raw, status=OK, cleaned=want)
+
+    def test_own_name_company_matches_across_apostrophes_and_accents(self):
+        for first_name, last_name, company in (("Jane", "O'Neil", "Jane O\u2019Neil"),
+                                               ("Jane", "O\u2019Neil", "Jane O'Neil"),
+                                               ("Jos\u00e9", "Garci\u0301a", "Jos\u00e9 Garc\u00eda")):
+            with self.subTest(company=company):
+                row = dict(email="person@organization.example", first_name=first_name,
+                           last_name=last_name, company=company)
+                result = run(["--stdin", "--json"], stdin=json.dumps(row))
+                self.assertEqual(result.returncode, 1, result.stdout)
+                value = json.loads(result.stdout)["results"][0]["company"]
+                self.assertEqual(value["status"], HOLD)
 
     def test_placeholders_hold_after_extraction(self):
         for raw, last in (("Unknown Smith", "Smith"), ("Smith, Unknown", ""), ("Dr. Unknown", ""),
