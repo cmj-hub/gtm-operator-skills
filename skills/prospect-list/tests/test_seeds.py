@@ -4,6 +4,7 @@ check, lanes that run dry, and evidence on every kept company."""
 
 import copy
 import json
+import time
 import subprocess
 import sys
 import unittest
@@ -286,6 +287,33 @@ class Holdout(unittest.TestCase):
         out = json.dumps(result(d))
         self.assertNotIn("canary", out)
         self.assertIn("seed number 8 domain is not a domain", out)
+
+    def test_search_operators_around_a_host_leak(self):
+        for query in ("site:*.holdout-one.example", "-holdout-one.example", "https://holdout-one\u3002example",
+                      "holdout-one\uff0eexample"):
+            for field in ("inputs", "searched"):
+                d = good()
+                d["seeds"][-2]["name"] = "Northwind Billing"
+                if field == "inputs":
+                    d["lanes"][0]["inputs"].append(query)
+                else:
+                    d["lanes"][0]["searched"] += " " + query
+                self.assertTrue(has(d, "held-out seed holdout-one.example is in the search"), (query, field))
+
+    def test_overlapping_company_domains_refused(self):
+        d = good()
+        d["company_domains"] = ["holdout-one.example", "app.holdout-one.example"]
+        self.assertTrue(has(d, "company_domains entry number 2 sits under another entry"))
+
+    def test_long_name_is_bad_input_and_fast(self):
+        d = good()
+        d["seeds"][-1]["name"] = "a" * 40000
+        d["lanes"][0]["inputs"].append(" ".join("a" * 16000))
+        start = time.monotonic()
+        r = run(["--stdin"], stdin=json.dumps(d))
+        self.assertEqual(r.returncode, 2)
+        self.assertLess(time.monotonic() - start, 3)
+        self.assertNotIn("aaaa", r.stdout + r.stderr)
 
     def test_unrelated_host_with_same_start_is_not_a_leak(self):
         d = good()

@@ -73,11 +73,13 @@ DEFAULT_MIN_LANES = 3
 DEFAULT_DRY_SHARE = 0.10
 MIN_EVIDENCE_WORDS = 3
 MIN_WHY_WORDS = 3
+MAX_NAME_CHARS = 200  # a company name or alias; longer is bad input
+UNICODE_DOTS = str.maketrans({"\u3002": ".", "\uff0e": ".", "\uff61": "."})  # read as "." by DNS
 FITS = ("yes", "no", "unsure")
 
 LABEL = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
 DOMAIN_RE = re.compile(rf"^{LABEL}(?:\.{LABEL})+$")
-HOST_IN_TEXT = re.compile(rf"(?<![a-z0-9.-]){LABEL}(?:\.{LABEL})+(?![a-z0-9-]|\.[a-z0-9])")
+HOST_IN_TEXT = re.compile(rf"(?<![a-z0-9]){LABEL}(?:\.{LABEL})+(?![a-z0-9-]|\.[a-z0-9])")
 SCHEME_RE = re.compile(r"^[a-z][a-z0-9+.-]*://")
 
 NEXT_PASS = (
@@ -198,7 +200,7 @@ def setting(data: dict, key: str, default, whole: bool):
 
 def norm(value: str) -> str:
     """Lowercase host: no scheme, path, port, user, www. or trailing dot."""
-    host = SCHEME_RE.sub("", value.strip().lower())
+    host = SCHEME_RE.sub("", value.strip().lower().translate(UNICODE_DOTS))
     host = re.split(r"[/?#\s]", host, maxsplit=1)[0]
     host = host.rsplit("@", 1)[-1].split(":", 1)[0].rstrip(".")
     return host[4:] if host.startswith("www.") else host
@@ -313,6 +315,8 @@ def check_seeds(data: dict, shared: Boundaries, found: Findings):
         tag = f"seed number {index}"
         domain = norm(scalar(row, "domain", tag))
         given = [scalar(row, "name", tag)] + [a.strip() for a in list_of(row, "aliases", str, tag)]
+        if any(len(n) > MAX_NAME_CHARS for n in given):
+            fail_input(f"{tag} name or alias is over {MAX_NAME_CHARS} characters")
         why = scalar(row, "why", tag)
         if not domain or not valid_domain(domain):
             found.add("seeds", f"{tag} domain is not a domain", "give the company's domain, like example.com")
@@ -372,7 +376,7 @@ def name_in(name: str, value: str) -> bool:
 
 def readings(value: str) -> list[str]:
     """The text as written and URL-decoded (twice), so %2E or %2D cannot hide a host or a name."""
-    out = [value]
+    out = [value.translate(UNICODE_DOTS)]
     for _ in range(2):
         decoded = unquote_plus(out[-1])
         if decoded == out[-1]:
@@ -521,6 +525,10 @@ def evaluate(data: dict) -> dict:
         host = norm(item)
         if not host or not valid_domain(host):
             found.add("domains", f"company_domains entry number {index} is not a domain", "give each company domain, like acme.de")
+            continue
+        if any(host.endswith("." + d) or d.endswith("." + host) for d in declared):
+            found.add("domains", f"company_domains entry number {index} sits under another entry",
+                      "list each company's own domain once; a subdomain belongs to its company")
             continue
         declared.add(host)
     shared = Boundaries({norm(s) for s in list_of(data, "shared_hosts", str) if norm(s)}, declared)
