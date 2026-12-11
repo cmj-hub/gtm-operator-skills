@@ -7,6 +7,56 @@ from test_score import SKILL, TYPED, run, score
 
 
 class ReviewRegressions(unittest.TestCase):
+    def test_hostname_case_does_not_create_separate_postings(self):
+        obj = dict(TYPED['hiring_surge'], count=3)
+        postings = [dict(url=f'https://{host}/jobs/1', date=obj['date'])
+                    for host in ('careers.example', 'CAREERS.example', 'Careers.example')]
+        for output in ([], ['--json']):
+            with self.subTest(output=output):
+                result = score(dict(obj, postings=postings), *output)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn('but only 1 of the listed postings', result.stdout)
+
+    def test_conflicting_posting_dates_refuse_in_either_order(self):
+        obj = dict(TYPED['hiring_surge'], count=3)
+        postings = [dict(url=f'https://careers.example/jobs/{i}', date=obj['date'])
+                    for i in range(3)]
+        for suffix in ('', '#details'):
+            for host in ('careers.example', 'CAREERS.example'):
+                for older in ('2026-01-01', '2026-08-01', '2026-10-05'):
+                    duplicate = dict(url=f'https://{host}/jobs/0{suffix}', date=older)
+                    for output in ([], ['--json']):
+                        results = []
+                        for entries in ([duplicate] + postings, postings + [duplicate]):
+                            with self.subTest(suffix=suffix, host=host, older=older,
+                                              output=output, duplicate_first=entries[0] == duplicate):
+                                result = score(dict(obj, postings=entries), *output)
+                                results.append(result.stdout)
+                                self.assertEqual(result.returncode, 1, result.stdout)
+                                self.assertIn('conflicting dates', result.stdout)
+                                self.assertNotIn('Traceback', result.stdout + result.stderr)
+                                self.assertEqual(result.stderr, '')
+                                if not output:
+                                    self.assertIn(' → ', result.stdout)
+                                    self.assertTrue(result.stdout.splitlines()[-1].startswith('Next:'))
+                        self.assertEqual(results[0], results[1])
+
+    def test_same_date_duplicate_variants_still_pass(self):
+        obj = TYPED['hiring_surge']
+        duplicate = dict(obj['postings'][0],
+                         url=obj['postings'][0]['url'].replace('careers.', 'CAREERS.') + '#details')
+        result = score(dict(obj, postings=obj['postings'] + [duplicate]), '--json')
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(json.loads(result.stdout)['fields']['postings_counted'], 4)
+
+    def test_posting_paths_and_queries_keep_their_case(self):
+        obj = dict(TYPED['hiring_surge'], count=3)
+        postings = [dict(url='https://careers.example' + path, date=obj['date'])
+                    for path in ('/Jobs/1?role=A', '/jobs/1?role=A', '/jobs/1?role=a')]
+        result = score(dict(obj, postings=postings), '--json')
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(json.loads(result.stdout)['fields']['postings_counted'], 3)
+
     def test_surge_date_cannot_hide_stale_postings(self):
         obj = TYPED['hiring_surge']
         postings = [dict(p, date='2026-07-20') for p in obj['postings']]

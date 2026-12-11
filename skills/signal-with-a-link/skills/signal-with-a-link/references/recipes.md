@@ -72,7 +72,7 @@ A person new in a role.
 Several roles in one department.
 
 - **Counts:** a count of separate, dated postings in one department, all inside a window you name. The count must come from postings you list, each with its own URL and date.
-- **Near-miss:** a careers page that says "we are hiring" with no list; a headcount you read from a profile page; one posting repeated on several boards. Duplicate URLs count once, ignoring fragments. Different source URLs can still describe the same posting; check these manually and list that posting only once.
+- **Near-miss:** a careers page that says "we are hiring" with no list; a headcount you read from a profile page; one posting repeated on several boards. Duplicate URLs count once, ignoring fragments and hostname case. Path and query case stay distinct. Conflicting dates for the same URL are refused in any list order; check the source and list one consistent date per posting. Different source URLs can still describe the same posting; check these manually and list that posting only once.
 - **Where it appears:** the company's own careers page; job boards; a careers feed.
 - **Capture:** the careers page URL as `url`, the date of the newest posting inside `window_days` as `date`, and every posting's URL and date in `postings`.
 - **Fields to record:** `department`; `count`; `window_days` (a whole number from 1 to 90); `postings` (a list of objects, each with `url` and `date`). Optional `min_count`: the fewest postings you call a surge. The default is 3, and it is a default, not a rule.

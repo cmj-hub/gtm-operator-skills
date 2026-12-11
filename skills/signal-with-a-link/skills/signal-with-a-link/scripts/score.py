@@ -243,6 +243,7 @@ def surge_problems(data: dict, as_of: date, fields: dict) -> list[str]:
             floor = DEFAULT_MIN_SURGE
     postings = data.get("postings")
     dated: dict = {}
+    conflicting_dates = False
     postings_ok = False
     if isinstance(postings, list) and postings:
         postings_ok = True
@@ -254,12 +255,25 @@ def surge_problems(data: dict, as_of: date, fields: dict) -> list[str]:
             if when is None or not url_ok(link):
                 postings_ok = False
                 continue
-            identity = urlparse(link)._replace(fragment="").geturl()
-            dated[identity] = when
+            parsed = urlparse(link)
+            # Preserve user info, path and query case. Only the host is
+            # case-insensitive; fragments do not identify separate postings.
+            userinfo, separator, host_port = parsed.netloc.rpartition("@")
+            netloc = userinfo + separator + host_port.lower()
+            identity = parsed._replace(netloc=netloc, fragment="").geturl()
+            if identity in dated and dated[identity] != when:
+                conflicting_dates = True
+            dated.setdefault(identity, when)
         if not postings_ok:
             reasons.append(
                 "postings has an entry without a public url and an ISO date; "
                 "list each posting with its url and date"
+            )
+        if conflicting_dates:
+            postings_ok = False
+            reasons.append(
+                "postings has conflicting dates for the same URL; "
+                "check the source and list one consistent date per posting"
             )
     elif postings is not None and postings != []:
         reasons.append(
