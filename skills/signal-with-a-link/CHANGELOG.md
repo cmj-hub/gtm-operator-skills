@@ -2,6 +2,12 @@
 
 ## Unreleased: signal recipes
 
+### Fixed
+- Hiring surges require `date` to match the newest counted posting inside `window_days`. URL fragments no longer inflate the count; duplicates across different sources require a manual check.
+- Malformed base and posting URLs produce sanitized refusals. JSON integers beyond the parser limit produce sanitized bad-input errors.
+- Untyped JSON keeps its original response keys.
+- Customer sources stay on the prospect's own site. The shared date rule explicitly permits technology observation dates.
+
 ### Added
 - `references/recipes.md`: one recipe per signal type (`job_posting`, `funding`, `new_in_role`, `hiring_surge`, `pricing_change`, `technology`, `customer_mention`, `post`). Each gives what counts, the near-miss, the kinds of public source, what to capture, the fields, a settable staleness default, the copy shape and the trap. No vendor named.
 - Scorer: optional `type`. With a type it requires that type's fields, applies the type's staleness default (settable with `max_age_days`) and refuses a missing, malformed or stale field as `- what is wrong → what to change`. A `hiring_surge` count must come from listed, dated postings inside `window_days`. Without `type` nothing changes.

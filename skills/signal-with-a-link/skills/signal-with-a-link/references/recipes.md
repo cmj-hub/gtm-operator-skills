@@ -19,7 +19,7 @@ One recipe per signal type. Use a recipe when the operator asks where to find a 
 Every typed signal carries the base fields: `event`, `url`, `date`, and `company` when you know it. `type` adds the fields listed in each recipe.
 
 - **Capture the URL you opened, on the day you opened it.** If the page needs a login, it is not a link someone else can open. Leave it out.
-- **`date` is the day the event was published**, not the day you found it. If the page shows no date, look for a dated copy (a feed entry, a page-history entry, an archived copy). If none exists, you do not have a signal.
+- **`date` is the day the event was published**, not the day you found it. If the page shows no date, look for a dated copy (a feed entry, a page-history entry, an archived copy). If none exists, you do not have a signal. Exception: `technology` uses the observation date on the company's own page, even when that page has no publication date.
 - **Staleness defaults are settable.** Each recipe gives a default number of days. They are starting points, not facts about how long a signal stays useful. Put `max_age_days` on the signal to change one (a whole number from 1 to 365). Without `type`, the scorer uses 90 days and ignores `max_age_days`.
 - **Source types, not vendors.** A signal can come from any public source of the kind named. Use the one your operator already reads.
 - **Quote the source's own words** in the copy shape. Do not paraphrase them into something the source did not say.
@@ -72,11 +72,11 @@ A person new in a role.
 Several roles in one department.
 
 - **Counts:** a count of separate, dated postings in one department, all inside a window you name. The count must come from postings you list, each with its own URL and date.
-- **Near-miss:** a careers page that says "we are hiring" with no list; a headcount you read from a profile page; one posting repeated on several boards. Duplicate URLs count once.
+- **Near-miss:** a careers page that says "we are hiring" with no list; a headcount you read from a profile page; one posting repeated on several boards. Duplicate URLs count once, ignoring fragments. Different source URLs can still describe the same posting; check these manually and list that posting only once.
 - **Where it appears:** the company's own careers page; job boards; a careers feed.
-- **Capture:** the careers page URL as `url`, the date of the newest posting as `date`, and every posting's URL and date in `postings`.
+- **Capture:** the careers page URL as `url`, the date of the newest posting inside `window_days` as `date`, and every posting's URL and date in `postings`.
 - **Fields to record:** `department`; `count`; `window_days` (a whole number from 1 to 90); `postings` (a list of objects, each with `url` and `date`). Optional `min_count`: the fewest postings you call a surge. The default is 3, and it is a default, not a rule.
-- **Staleness default:** 30 days. The scorer also checks that at least `count` of the listed postings fall inside the last `window_days`.
+- **Staleness default:** 30 days. The scorer also checks that at least `count` of the listed postings fall inside the last `window_days`, and that `date` matches the newest of those postings. Freshness applies to that date.
 - **Copy shape:** `Saw <count> <department> roles open between <first date> and <last date>.`
 - **Trap:** counting from memory or from the careers page headline. Count the dated postings you can list. If you cannot list them, you do not have a count.
 
@@ -114,7 +114,7 @@ A named customer on the prospect's own case-study page.
 
 - **Counts:** a case study, customer story or testimonial on the prospect's own site that names a customer, with a publish or update date.
 - **Near-miss:** a logo strip with no names or dates; a customer named on someone else's page; the prospect describing itself.
-- **Where it appears:** the prospect's own case-study or customer pages; a customer's own announcement that names the prospect as a vendor.
+- **Where it appears:** the prospect's own case-study or customer pages.
 - **Capture:** the case-study URL and its publish date.
 - **Fields to record:** `customer` (the named customer; it must not be the prospect itself).
 - **Staleness default:** 90 days.

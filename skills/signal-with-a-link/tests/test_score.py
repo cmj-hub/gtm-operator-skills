@@ -262,8 +262,9 @@ class TypedSignals(unittest.TestCase):
         result = score({**GOOD, "max_age_days": 5})
         self.assertEqual(result.returncode, 0)
         payload = json.loads(score(GOOD, "--json").stdout)
-        self.assertIsNone(payload["type"])
-        self.assertEqual(payload["max_age_days"], 90)
+        self.assertNotIn("type", payload)
+        self.assertNotIn("max_age_days", payload)
+        self.assertNotIn("fields", payload)
 
     def test_typed_staleness_default_is_stricter_for_a_post(self):
         # 2026-09-20 is 18 days before AS_OF; a post defaults to 14 days.
@@ -316,7 +317,7 @@ class TypedSignals(unittest.TestCase):
         small = score({**obj, "count": 2, "postings": obj["postings"][:2]})
         self.assertEqual(small.returncode, 1)
         self.assertIn("count is under 3", small.stdout)
-        lowered = score({**obj, "count": 2, "postings": obj["postings"][:2], "min_count": 2})
+        lowered = score({**obj, "count": 2, "postings": obj["postings"][:2], "min_count": 2, "date": "2026-09-30"})
         self.assertEqual(lowered.returncode, 0, lowered.stdout)
 
     def test_hiring_surge_postings_outside_window_do_not_count(self):
@@ -405,8 +406,14 @@ class TypedSignals(unittest.TestCase):
                 edge = (date(2026, 10, 8) - timedelta(days=days)).isoformat()
                 over = (date(2026, 10, 8) - timedelta(days=days + 1)).isoformat()
                 extra = {"start_date": edge} if name == "new_in_role" else {}
+                if name == "hiring_surge":
+                    extra = {"window_days": 90,
+                             "postings": [dict(p, date=edge) for p in obj["postings"]]}
                 self.assertEqual(score({**obj, "date": edge, **extra}).returncode, 0)
                 extra = {"start_date": over} if name == "new_in_role" else {}
+                if name == "hiring_surge":
+                    extra = {"window_days": 90,
+                             "postings": [dict(p, date=over) for p in obj["postings"]]}
                 self.assertEqual(score({**obj, "date": over, **extra}).returncode, 1)
 
     def test_skill_links_recipes_one_level_deep(self):

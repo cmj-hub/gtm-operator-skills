@@ -128,7 +128,7 @@ def load_payload(args: argparse.Namespace) -> object:
         fail_input("pass --file or --stdin")
     try:
         return json.loads(text)
-    except json.JSONDecodeError:
+    except ValueError:
         fail_input("invalid JSON")
 
 
@@ -155,7 +155,10 @@ def parse_iso_date(value: str) -> date | None:
 def url_ok(url: str) -> bool:
     if not URL_RE.match(url):
         return False
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
     if parsed.scheme not in ("http", "https"):
         return False
     if not parsed.netloc or "." not in parsed.netloc:
@@ -251,7 +254,8 @@ def surge_problems(data: dict, as_of: date, fields: dict) -> list[str]:
             if when is None or not url_ok(link):
                 postings_ok = False
                 continue
-            dated[link] = when
+            identity = urlparse(link)._replace(fragment="").geturl()
+            dated[identity] = when
         if not postings_ok:
             reasons.append(
                 "postings has an entry without a public url and an ISO date; "
@@ -271,6 +275,11 @@ def surge_problems(data: dict, as_of: date, fields: dict) -> list[str]:
             reasons.append(
                 f"count is {count} but only {len(inside)} of the listed postings are dated "
                 f"inside the last {window} days; list the postings or lower count"
+            )
+        if inside and parse_iso_date(nonempty_text(data.get("date"))) != max(inside):
+            reasons.append(
+                "date does not match the newest counted posting; "
+                "use the newest posting date inside window_days"
             )
         fields["postings_counted"] = len(inside)
     return reasons
@@ -395,7 +404,7 @@ def evaluate(data: dict, as_of: date) -> dict:
     else:
         verdict = "not a signal"
 
-    return {
+    result = {
         "ok": not reasons,
         "verdict": verdict,
         "reasons": reasons,
@@ -404,11 +413,15 @@ def evaluate(data: dict, as_of: date) -> dict:
         "date": raw_date if not reasons else None,
         "company": company if not reasons else None,
         "age_days": (as_of - parsed_date).days if (not reasons and parsed_date) else None,
-        "type": signal_type if not reasons else None,
-        "max_age_days": max_age,
-        "fields": fields if not reasons else None,
         "as_of": as_of.isoformat(),
     }
+    if data.get("type") is not None:
+        result.update({
+            "type": signal_type if not reasons else None,
+            "max_age_days": max_age,
+            "fields": fields if not reasons else None,
+        })
+    return result
 
 
 NEXT_PASS = "/psp:psp"
@@ -473,7 +486,7 @@ def main() -> int:
             print(f"url: {result['url']}")
             print(f"date: {result['date']}")
             print(f"age_days: {result['age_days']}")
-            if result["type"]:
+            if result.get("type"):
                 print(f"type: {result['type']}")
                 for key, value in result["fields"].items():
                     print(f"{key}: {value}")
