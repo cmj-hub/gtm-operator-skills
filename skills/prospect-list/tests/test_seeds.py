@@ -46,7 +46,7 @@ def good():
     names = ["alpha", "beta", "gamma", "delta", "epsilon"]
     seeds = [{"domain": f"{n}-co.example", "why": f"{n} runs outbound with a small team"} for n in names]
     seeds += [{"domain": "holdout-one.example", "name": "Holdout One", "why": "sells to the same buyer with the same motion"},
-              {"domain": "holdout-two.example", "why": "same stage and same sales motion"}]
+              {"domain": "holdout-two.example", "name": "Second Holdout", "why": "same stage and same sales motion"}]
     candidates = [yes(f"{n}-co.example") for n in ("alpha", "beta", "gamma")]
     candidates += [yes("holdout-one.example"), yes("holdout-two.example")]
     candidates += [yes(e) for e in EXTRAS]
@@ -230,13 +230,47 @@ class Holdout(unittest.TestCase):
 
     def test_aliases_are_checked(self):
         d = good()
-        d["seeds"][-1]["aliases"] = ["Second Holdout Co"]
-        d["lanes"][2]["inputs"] = ["second-holdout co lookalikes"]
+        d["seeds"][-1]["aliases"] = ["Tidal Clinics"]
+        d["lanes"][2]["inputs"] = ["tidal-clinics lookalikes"]
+        self.assertTrue(has(d, "held-out seed holdout-two.example is in the search"))
+
+    def test_holdout_needs_a_name(self):
+        for blank in (None, "", "  "):
+            d = good()
+            if blank is None:
+                del d["seeds"][-1]["name"]
+            else:
+                d["seeds"][-1]["name"] = blank
+            self.assertTrue(has(d, "held-out seed holdout-two.example has no name"), repr(blank))
+
+    def test_url_encoded_holdout_leaks(self):
+        d = good()
+        d["lanes"][0]["searched"] = "https://search.example/search?q=holdout-two%2Eexample"
+        self.assertTrue(has(d, "held-out seed holdout-two.example is in the search"))
+        d = good()
+        d["lanes"][1]["inputs"] = ["https://holdout%2Dtwo.example/about"]
+        self.assertTrue(has(d, "held-out seed holdout-two.example is in the search"))
+        d = good()
+        d["lanes"][1]["inputs"] = ["q=Second%20Holdout"]
+        self.assertTrue(has(d, "held-out seed holdout-two.example is in the search"))
+
+    def test_name_match_needs_whole_words(self):
+        d = good()
+        d["seeds"][-1]["name"] = "Acme Health"
+        d["lanes"][0]["inputs"].append("companies like Acme Healthcare")
+        self.assertFalse(has(d, "is in the search"))
+        d["lanes"][0]["inputs"].append("companies like AcmeHealth")
+        self.assertTrue(has(d, "held-out seed holdout-two.example is in the search"))
+
+    def test_spaced_short_name_caught_joined(self):
+        d = good()
+        d["seeds"][-1]["name"] = "A X"
+        d["lanes"][2]["inputs"] = ["companies like AX"]
         self.assertTrue(has(d, "held-out seed holdout-two.example is in the search"))
 
     def test_unrelated_host_with_same_start_is_not_a_leak(self):
         d = good()
-        d["lanes"][0]["inputs"].append("holdout-two.example.org")  # holdout-two has no name
+        d["lanes"][0]["inputs"].append("holdout-two.example.org")  # holdout-two is named Second Holdout
         self.assertFalse(has(d, "is in the search"))
 
     def test_every_seed_held_out(self):
@@ -354,6 +388,36 @@ class Candidates(unittest.TestCase):
         d["lanes"] = [{**l, "found": ["app.extra0.example" if f == "extra0.example" else f for f in l["found"]]}
                       for l in d["lanes"]]
         self.assertEqual(result(d)["kept"], 7)
+
+    def test_unclear_country_domain_is_refused_until_declared(self):
+        d = good()
+        for seed in d["seeds"]:
+            if seed["domain"] == "holdout-two.example":
+                seed["domain"] = "held.school-board.nz"
+        d["holdout"][1] = "held.school-board.nz"
+        for lane in d["lanes"]:
+            lane["found"] = ["unrelated.school-board.nz" if f == "holdout-two.example" else f for f in lane["found"]]
+        for c in d["candidates"]:
+            if c["domain"] == "holdout-two.example":
+                c["domain"] = "unrelated.school-board.nz"
+                c["evidence"]["url"] = "https://unrelated.school-board.nz/about"
+        p = result(d)
+        self.assertFalse(p["ok"])
+        self.assertTrue(any("cannot tell which company held.school-board.nz" in r for r in p["reasons"]))
+        d["company_domains"] = ["held.school-board.nz", "unrelated.school-board.nz"]
+        p = result(d)
+        self.assertEqual(p["recall"]["missed"], ["held.school-board.nz"])
+        self.assertFalse(any("cannot tell" in r for r in p["reasons"]))
+
+    def test_known_country_second_level_is_not_refused(self):
+        d = good()
+        d["candidates"].append(yes("www.newco.co.uk"))
+        d["lanes"][0]["found"].append("www.newco.co.uk")
+        d["candidates"].append(yes("held.me.uk"))
+        d["lanes"][0]["found"].append("held.me.uk")
+        p = result(d)
+        self.assertTrue(p["ok"], p["reasons"])
+        self.assertEqual(p["kept"], 10)
 
     def test_invalid_exclude_entry_is_refused(self):
         for bad in ("//extra0.example", "not a domain", ""):

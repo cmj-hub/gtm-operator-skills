@@ -12,9 +12,13 @@ search (`holdout`), the search `lanes` that were run, each with the companies
 it returned (`found`), and one judgment per company found (`candidates`).
 Lane counts are derived from `found` in lane order, never typed in.
 
-Every host has one company key: its base domain (app.acme.example and
-sales.acme.example are both acme.example), unless it sits under a host listed
-in `shared_hosts` (a platform whose subdomains are separate companies). That
+Every host has one company key: a domain listed in `company_domains` that it
+sits under; else, under a host in `shared_hosts` (a platform whose subdomains
+are separate companies), the label directly below it; else its base domain
+(app.acme.example and sales.acme.example are both acme.example; acme.co.uk
+keeps three labels). A country domain with three or more labels and an
+unfamiliar second level (held.school.nz, app.acme.de) cannot be judged
+offline: it is refused until its company domain is in `company_domains`. That
 one key is used for duplicates, exclusions, seeds, holdouts, leaks and recall.
 
 The scorer refuses the sweep when:
@@ -24,7 +28,8 @@ The scorer refuses the sweep when:
   2. fewer than 2 seeds are held out, a holdout is not a seed, no seed is left
      as a search input, or a holdout shows up in a lane's `searched` or
      `inputs` (any host of the same company, or the seed's `name` or
-     `aliases`, spaced, hyphenated or joined)
+     `aliases`, spaced, hyphenated or joined, also URL-encoded); every
+     holdout needs a name
   3. fewer than 3 lanes were run (default, set `min_lanes`), or a lane has no
      name, no description, no inputs or no companies found
   4. a company a lane found has no judgment, a judged company was found by no
@@ -58,7 +63,7 @@ import sys
 from fractions import Fraction
 from pathlib import Path
 from typing import NoReturn
-from urllib.parse import urlsplit
+from urllib.parse import unquote_plus, urlsplit
 
 
 MAX_INPUT_BYTES = 2_000_000
@@ -68,7 +73,6 @@ DEFAULT_MIN_LANES = 3
 DEFAULT_DRY_SHARE = 0.10
 MIN_EVIDENCE_WORDS = 3
 MIN_WHY_WORDS = 3
-MIN_JOINED_NAME = 5
 FITS = ("yes", "no", "unsure")
 
 LABEL = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
@@ -231,35 +235,54 @@ def valid_url(value: str) -> bool:
     return parts.scheme in ("http", "https") and valid_domain(host)
 
 
-# second-level labels under a two-letter country code that are not a company (acme.co.uk is acme)
-GENERIC_SECOND_LEVEL = {"co", "com", "org", "net", "ac", "gov", "edu", "ltd", "plc", "or", "ne", "go"}
+# Second-level labels under a two-letter country code that are not a company (acme.co.uk is acme).
+# Any other country domain with three or more labels is ambiguous offline: the scorer refuses it
+# until the operator names the company domain in `company_domains`.
+GENERIC_SECOND_LEVEL = {
+    "ac", "biz", "co", "com", "edu", "firm", "gen", "go", "gob", "gov", "ind", "info", "lg", "ltd",
+    "me", "mil", "ne", "net", "nic", "nom", "or", "org", "plc", "res", "sch", "school",
+}
 
 
-class Companies:
-    """Hosts as companies. Every host has one company key: its base domain (acme.example for
-    app.acme.example and sales.acme.example; acme.co.uk for www.acme.co.uk), or, under a shared
-    host (a platform whose subdomains are separate companies), the label directly under it."""
+class Boundaries:
+    """Where one company ends: declared company domains, shared hosts, then a base-domain rule."""
 
-    def __init__(self, shared: set) -> None:
+    def __init__(self, shared: set, declared: set) -> None:
         self.shared = sorted(shared, key=len, reverse=True)
-        self.exact: dict[str, str] = {}  # company key -> the host first added for it
+        self.declared = sorted(declared, key=len, reverse=True)
+        self.ambiguous: set = set()
 
     def key(self, host: str) -> str:
+        for domain in self.declared:
+            if host == domain or host.endswith("." + domain):
+                return domain
         for parent in self.shared:
             if host == parent:
                 return host
             if host.endswith("." + parent):
                 return host[: -len(parent) - 1].split(".")[-1] + "." + parent
         labels = host.split(".")
-        size = 3 if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in GENERIC_SECOND_LEVEL else 2
-        return ".".join(labels[-size:])
+        if len(labels) >= 3 and len(labels[-1]) == 2:
+            if labels[-2] not in GENERIC_SECOND_LEVEL:
+                self.ambiguous.add(host)
+                return host  # treat as its own company; the run is refused until declared
+            return ".".join(labels[-3:])
+        return ".".join(labels[-2:])
+
+
+class Companies:
+    """Hosts as companies: every host has one company key (see Boundaries)."""
+
+    def __init__(self, bounds: Boundaries) -> None:
+        self.bounds = bounds
+        self.exact: dict[str, str] = {}  # company key -> the host first added for it
 
     def find(self, host: str):
         """The added host that is the same company as `host`, or None."""
-        return self.exact.get(self.key(host))
+        return self.exact.get(self.bounds.key(host))
 
     def add(self, host: str) -> None:
-        self.exact.setdefault(self.key(host), host)
+        self.exact.setdefault(self.bounds.key(host), host)
 
 
 class Findings:
@@ -273,7 +296,7 @@ class Findings:
         return {kind for kind, _, _ in self.items}
 
 
-def check_seeds(data: dict, shared: set, found: Findings):
+def check_seeds(data: dict, shared: Boundaries, found: Findings):
     floor = setting(data, "min_seeds", DEFAULT_MIN_SEEDS, True)
     seeds = Companies(shared)
     names: dict[str, list] = {}
@@ -288,7 +311,7 @@ def check_seeds(data: dict, shared: set, found: Findings):
             continue
         seeds.add(domain)
         given = [scalar(row, "name", tag)] + [a.strip() for a in list_of(row, "aliases", str, tag)]
-        names[domain] = [(plain(n), compact(n)) for n in given if compact(n)]
+        names[domain] = [compact(n) for n in given if compact(n)]
         if words(scalar(row, "why", tag)) < MIN_WHY_WORDS:
             found.add("seeds", f"seed {domain} has no reason", f"write one line on why it is a good fit (at least {MIN_WHY_WORDS} words)")
     count = len(seeds.exact)
@@ -313,34 +336,59 @@ def check_seeds(data: dict, shared: set, found: Findings):
         found.add("holdout", "no holdout", f"hold back at least {MIN_HOLDOUT} seeds and keep them out of every search")
     elif len(holdout) < MIN_HOLDOUT:
         found.add("holdout", f"only {len(holdout)} holdout (need {MIN_HOLDOUT})", f"hold back at least {MIN_HOLDOUT} seeds")
+    for domain in holdout:
+        if not names.get(domain):
+            found.add("holdout", f"held-out seed {domain} has no name",
+                      "add its company name (and any other names in aliases) so a search by name is caught")
     if count and holdout and len(holdout) >= count:
         found.add("holdout", "no seed is left as a search input", "hold out some seeds, not all of them")
     return seeds, holdout, names
 
 
-def leaks(texts: list[str], holdout: list[str], names: dict, shared: set) -> list[str]:
-    """Holdouts that appear in a lane's search text: as a host (or a parent or subdomain of one) or by name."""
-    held = Companies(shared)
-    for domain in holdout:
-        held.add(domain)
-    out: list[str] = []
-    for value in texts:
-        lowered = value.lower()
-        for host in HOST_IN_TEXT.findall(lowered):
-            match = held.find(norm(host))
-            if match and match not in out:
-                out.append(match)
-        spaced, joined = f" {plain(value)} ", compact(value)
-        for domain in holdout:
-            for words_form, joined_form in names.get(domain, []):
-                # whole words always; joined spelling only when long enough not to hit inside other words
-                if f" {words_form} " in spaced or (len(joined_form) >= MIN_JOINED_NAME and joined_form in joined):
-                    if domain not in out:
-                        out.append(domain)
+def name_in(name: str, value: str) -> bool:
+    """True when a run of whole words in `value`, joined, is exactly the name: "Acme Health",
+    "acme-health" and "AcmeHealth" match "Acme Health"; "Acme Healthcare" does not."""
+    tokens = plain(value).split()
+    for i in range(len(tokens)):
+        joined = ""
+        for token in tokens[i:]:
+            joined += token
+            if joined == name:
+                return True
+            if len(joined) >= len(name):
+                break
+    return False
+
+
+def readings(value: str) -> list[str]:
+    """The text as written and URL-decoded (twice), so %2E or %2D cannot hide a host or a name."""
+    out = [value]
+    for _ in range(2):
+        decoded = unquote_plus(out[-1])
+        if decoded == out[-1]:
+            break
+        out.append(decoded)
     return out
 
 
-def check_lanes(data: dict, holdout: list[str], names: dict, shared: set, found: Findings) -> list[dict]:
+def leaks(texts: list[str], holdout: list[str], names: dict, bounds: Boundaries) -> list[str]:
+    """Holdouts that appear in a lane's search text: as a host of the same company, or by name."""
+    held = Companies(bounds)
+    for domain in holdout:
+        held.add(domain)
+    out: list[str] = []
+    for value in (r for t in texts for r in readings(t)):
+        for host in HOST_IN_TEXT.findall(value.lower()):
+            match = held.find(norm(host))
+            if match and match not in out:
+                out.append(match)
+        for domain in holdout:
+            if domain not in out and any(name_in(n, value) for n in names.get(domain, [])):
+                out.append(domain)
+    return out
+
+
+def check_lanes(data: dict, holdout: list[str], names: dict, shared: Boundaries, found: Findings) -> list[dict]:
     floor = setting(data, "min_lanes", DEFAULT_MIN_LANES, True)
     lanes: list[dict] = []
     seen_names: list[str] = []
@@ -390,7 +438,7 @@ def check_lanes(data: dict, holdout: list[str], names: dict, shared: set, found:
 
 
 def check_candidates(data: dict, lanes: list[dict], seeds: Companies, exclude: Companies,
-                     shared: set, found: Findings) -> dict:
+                     shared: Boundaries, found: Findings) -> dict:
     rows = list_of(data, "candidates", dict)
     if not rows:
         found.add("candidates", "no candidates", "add one row per company the lanes found")
@@ -458,7 +506,14 @@ def check_candidates(data: dict, lanes: list[dict], seeds: Companies, exclude: C
 
 def evaluate(data: dict) -> dict:
     found = Findings()
-    shared = {norm(s) for s in list_of(data, "shared_hosts", str) if norm(s)}
+    declared: set = set()
+    for index, item in enumerate(list_of(data, "company_domains", str), start=1):
+        host = norm(item)
+        if not host or not valid_domain(host):
+            found.add("domains", f"company_domains entry number {index} is not a domain", "give each company domain, like acme.de")
+            continue
+        declared.add(host)
+    shared = Boundaries({norm(s) for s in list_of(data, "shared_hosts", str) if norm(s)}, declared)
     exclude = Companies(shared)
     for index, item in enumerate(list_of(data, "exclude", str), start=1):
         host = norm(item)
@@ -471,6 +526,13 @@ def evaluate(data: dict) -> dict:
     seeds, holdout, names = check_seeds(data, shared, found)
     lanes = check_lanes(data, holdout, names, shared, found)
     cands = check_candidates(data, lanes, seeds, exclude, shared, found)
+
+    unclear = sorted(shared.ambiguous)
+    for host in unclear[:10]:
+        found.add("domains", f"cannot tell which company {host} belongs to (country domains differ)",
+                  "add its company domain to company_domains, like acme.de or acme.school.nz")
+    if len(unclear) > 10:
+        found.add("domains", f"{len(unclear) - 10} more hosts like that", "add their company domains to company_domains too")
 
     missed: list[str] = []
     for domain in holdout:

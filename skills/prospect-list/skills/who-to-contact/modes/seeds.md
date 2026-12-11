@@ -29,13 +29,13 @@ Ask for about ten companies the operator already knows are a good fit. Five is t
 
 Then hold back at least two seeds. Never use them in a search, in any lane: not as an input, not in the description of what was searched, not by name. They are a check. If the sweep misses them, it is too narrow. If it finds them, that is a good sign, not proof: they are two companies, and they only stand for the parts of the market they come from. Hold back seeds that differ from each other, so the check covers more than one kind of customer. Choose the holdout before the first search so nobody picks it after seeing the results.
 
-Give each held-out seed a `name` (the company name) and any other names it goes by in `aliases`. The scorer then catches those names in a lane's search text, spaced, hyphenated or joined ("Acme Health", "acme-health", "AcmeHealth"), as well as any host of the company. Without a name it can only catch hosts.
+Give each held-out seed a `name` (the company name, required) and any other names it goes by in `aliases`. The scorer catches those names in a lane's search text as whole words, spaced, hyphenated or joined ("Acme Health", "acme-health", "AcmeHealth", but not "Acme Healthcare"), and any host of the company, also when URL-encoded. It cannot catch a description that points at the company without naming it; keep those out by hand.
 
 If a holdout is missed and you change the lanes or the filter to find it, that holdout has now shaped the search. Move it into the inputs, hold back two different seeds, and note the swap in the report.
 
 Also collect `exclude`: existing customers, competitors, and anyone on a do-not-contact list. Seeds and excluded companies are never kept, even when a lane finds them. A held-out seed that is also a customer still counts for recall.
 
-Every host counts as its base domain: app.acme.example, sales.acme.example and acme.example are one company for duplicates, exclusions, holdouts and leaks. If a host is a platform whose subdomains are separate companies, list it in `shared_hosts`.
+Every host counts as its base domain: app.acme.example, sales.acme.example and acme.example are one company for duplicates, exclusions, holdouts and leaks (acme.co.uk keeps its three labels). If a host is a platform whose subdomains are separate companies, list it in `shared_hosts`. Some country domains cannot be read offline (is held.school-board.nz a company, or a school under school-board.nz?): the scorer refuses those and asks you to list the company domain in `company_domains`.
 
 ## Step 2: fingerprint the seeds
 
