@@ -173,7 +173,9 @@ class Question(unittest.TestCase):
                      "Can Acme summarize medical records?",
                      "Can its software summarize clinical notes?",
                      "Can this vendor summarize what customers say on sales calls?",
-                     "Can this platform tell whether an invoice is fraudulent?"):
+                     "Can this platform tell whether an invoice is fraudulent?",
+                     "Based on its website, is this company a deposit-taking bank?",
+                     "As of today, does this company accept customer deposits?"):
             with self.subTest(text=text):
                 self.assertEqual(score(draft(question=dict(QUESTION, text=text))).returncode, 0)
 
@@ -183,6 +185,12 @@ class Question(unittest.TestCase):
                      "Is this company A.B. Holdings?"):
             with self.subTest(text=text):
                 self.assertEqual(score(draft(question=dict(QUESTION, text=text))).returncode, 0)
+
+    def test_leading_context_does_not_hide_a_request(self):
+        for text in ("Based on its website, can you describe what this company sells?",
+                     "Based on its website, what does this company sell?"):
+            with self.subTest(text=text):
+                self.assert_question_refused(text, "not a yes or no question")
 
     def test_indirect_description_requests_refused(self):
         for subject in ("someone", "anyone", "somebody", "they", "the operator"):

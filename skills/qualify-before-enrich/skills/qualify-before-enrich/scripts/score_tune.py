@@ -229,14 +229,25 @@ def read_rounds(data: dict) -> List[dict]:
     return rounds
 
 
+def leading_context_removed(text: str) -> str:
+    """Drop one short leading phrase ("Based on its website, ") when an auxiliary follows it,
+    so the yes/no and reader checks look at the question itself."""
+    head, sep, rest = text.partition(",")
+    first = re.findall(r"[A-Za-z']+", rest)
+    if sep and "?" not in head and len(head) <= 80 and first and first[0].lower() in OPENERS | CONTRACTIONS:
+        return rest.strip()
+    return text
+
+
 def question_problems(q: dict) -> List[str]:
     out = []
     if not q["text"]:
         return ["missing question"]
-    words = re.findall(r"[A-Za-z']+", q["text"].replace("’", "'"))
+    core = leading_context_removed(q["text"].replace("’", "'"))
+    words = re.findall(r"[A-Za-z']+", core)
     if not words or words[0].lower() not in OPENERS | CONTRACTIONS:
         out.append("not a yes or no question: it does not open with is, does, has or can")
-    if READER_SUBJECT.search(q["text"]) or INDIRECT_REQUEST.search(q["text"]):
+    if READER_SUBJECT.search(core) or INDIRECT_REQUEST.search(core):
         out.append("not a yes or no question about the company: it addresses the reader")
     if re.search(r"\?\s*\S", q["text"]):
         out.append("text follows the question mark")
