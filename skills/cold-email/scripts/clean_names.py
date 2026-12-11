@@ -42,8 +42,10 @@ import argparse
 import csv
 import io
 import json
+import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -109,14 +111,14 @@ def fail_input(message: str) -> None:
 def read_text(path: Path) -> str:
     try:
         if not path.is_file():
-            fail_input(f"cannot read {path.name}")
+            fail_input("cannot read input file")
         if path.stat().st_size > MAX_INPUT_BYTES:
-            fail_input(f"{path.name} is too large")
+            fail_input("input file is too large")
         return path.read_text(encoding="utf-8-sig")
     except UnicodeDecodeError:
-        fail_input(f"{path.name} is not UTF-8 text")
+        fail_input("input file is not UTF-8 text")
     except OSError:
-        fail_input(f"cannot read {path.name}")
+        fail_input("cannot read input file")
     return ""  # unreachable
 
 
@@ -149,11 +151,15 @@ def load_rows(path: Optional[Path], text: Optional[str] = None) -> Tuple[List[Di
                 continue
             try:
                 obj = json.loads(line)
-            except json.JSONDecodeError:
+            except (ValueError, RecursionError):
                 fail_input(f"line {n}: bad JSON")
             if not isinstance(obj, dict):
                 fail_input(f"line {n}: JSON must be an object")
-            row = {str(k).strip().lower(): "" if v is None else str(v).strip() for k, v in obj.items()}
+            if any(v is not None and not isinstance(v, str) for v in obj.values()):
+                fail_input(f"line {n}: values must be strings or null")
+            # Reject lone surrogates even in unused fields before any output.
+            json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            row = {k.strip().lower(): "" if v is None else v for k, v in obj.items()}
             for k in row:
                 if k not in header:
                     header.append(k)
@@ -170,7 +176,7 @@ def load_rows(path: Optional[Path], text: Optional[str] = None) -> Tuple[List[Di
         for k, v in raw.items():
             if k is None:
                 continue  # extra cells beyond the header
-            row[k.strip().lower()] = (v or "").strip() if isinstance(v, str) else ""
+            row[k.strip().lower()] = v if isinstance(v, str) else ""
         rows.append(row)
     return rows, header
 
@@ -237,6 +243,9 @@ def clean_first_name(raw: str, last_name: str = "") -> Result:
     if any(not (c.isalpha() or c in " .,'’-") for c in text):
         return hold("digits or symbols in the name")
 
+    # Inspect the entire field before choosing a comma component.
+    if any(key_of(t) in ROLE_WORDS for t in text.replace(",", " ").split()):
+        return hold("a role or company in the name field")
     last = " ".join((last_name or "").split()).lower()
     parts = [p.strip() for p in text.split(",")]
     parts = [p for p in parts if p]
@@ -247,6 +256,9 @@ def clean_first_name(raw: str, last_name: str = "") -> Result:
         return hold("more than one comma, order unclear")
     if len(parts) == 2:
         # "Last, First" unless the last_name column says the other way round.
+        left_has_title = key_of(parts[0].split()[0]) in HONORIFICS
+        if left_has_title and (not last or parts[1].lower() != last):
+            return hold("title conflicts with comma order, order unclear")
         chosen = parts[0] if last and parts[1].lower() == last else parts[1]
     else:
         chosen = parts[0]
@@ -265,17 +277,17 @@ def clean_first_name(raw: str, last_name: str = "") -> Result:
 
     given = words[0].strip(".,")
     letters = given.replace(".", "")
-    if "." in given or len(letters) <= 1:
+    if "." in given or (len(letters) <= 1 and any(c.lower() != c.upper() for c in letters)):
         return hold("a bare initial, not a name" if len(words) == 1 else "starts with an initial")
     if len(words) > 1 and last and given.lower() == last:
         return hold("first word matches the last name column, order unclear")
-    if len(words) > 1 and given.lower() in PARTICLES:
+    if len(words) > 1 and given.lower() in PARTICLES and not (last and " ".join(words[1:]).lower() == last):
         return hold("starts with a name particle, so the given name is unclear")
     if not NAME_CHARS.match(given):
         return hold("digits or symbols in the name")
 
     if is_single_case(given):
-        if len(given) <= 2:
+        if len(given) <= 2 and any(c.lower() != c.upper() for c in given):
             return hold("two letters in one case could be initials or a nickname")
         fixed = title_token(given)
         if fixed is None:
@@ -356,8 +368,8 @@ def clean_company(raw: str, first_name: str = "", last_name: str = "",
     if text.lower() in COMPANY_PLACEHOLDERS:
         return hold("placeholder, not a company name")
 
-    head = [s for s in TAGLINE_RE.split(text) if s.strip()]
-    if not head:
+    head = TAGLINE_RE.split(text, maxsplit=1)
+    if not head[0].strip():
         return hold("empty after removing the tagline")
     words = head[0].split()
     keys = [key_of(t) for t in words]
@@ -369,7 +381,11 @@ def clean_company(raw: str, first_name: str = "", last_name: str = "",
     words = strip_legal_suffixes(words)
     if not words:
         return hold("empty after removing the legal suffix")
-    name = " ".join(words)
+    name = " ".join(words).strip()
+    if not name:
+        return hold("empty after removing the legal suffix or punctuation")
+    if name.lower() in COMPANY_PLACEHOLDERS:
+        return hold("placeholder, not a company name")
     if looks_like_domain(name):
         return hold("a bare domain, not a company name")
 
@@ -451,22 +467,37 @@ def format_text(name: str, summary: dict) -> str:
 
 def write_names(path: Path, rows: List[Dict[str, str]], results: List[dict]) -> Path:
     out_path = Path(f"{path.with_suffix('')}.names.jsonl")
-    with out_path.open("w", encoding="utf-8") as fh:
-        for r, it in zip(rows, results):
-            held = held_fields(it)
-            row = dict(r)
-            if "first_name" in it:
-                row["first_name_clean"] = it["first_name"]["cleaned"]
-            if "company" in it:
-                row["company_clean"] = it["company"]["cleaned"]
-            row["name_status"] = HOLD if held else OK
-            row["name_hold_reason"] = "; ".join(f"{f}: {v['reason']}" for f, v in held)
-            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    # Stage a complete file, then publish without replacing any existing entry.
+    # A hard link is atomic and refuses files, directories and dangling symlinks.
+    staged = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=out_path.parent,
+                                         prefix=".names-", delete=False) as fh:
+            staged = Path(fh.name)
+            for r, it in zip(rows, results):
+                held = held_fields(it)
+                row = dict(r)
+                if "first_name" in it:
+                    row["first_name_clean"] = it["first_name"]["cleaned"]
+                if "company" in it:
+                    row["company_clean"] = it["company"]["cleaned"]
+                row["name_status"] = HOLD if held else OK
+                row["name_hold_reason"] = "; ".join(f"{f}: {v['reason']}" for f, v in held)
+                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        os.link(staged, out_path)
+    finally:
+        if staged is not None:
+            staged.unlink()
     return out_path
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(
+class SafeArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        fail_input("invalid command arguments; use --help")
+
+
+def run_main() -> int:
+    parser = SafeArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="example: python3 scripts/clean_names.py --file /path/to/your-private-input.csv --json",
@@ -508,15 +539,24 @@ def main() -> int:
     summary = summarise(results)
 
     if args.json or args.format == "json":
-        print(json.dumps(summary, indent=2, ensure_ascii=False))
+        report = json.dumps(summary, indent=2, ensure_ascii=False)
     else:
-        print(format_text(path.name, summary))
+        report = format_text(path.name, summary)
+    report.encode(sys.stdout.encoding or "utf-8")
 
     if args.write:
-        out = write_names(path, rows, results)
-        print(f"\nWrote {out}", file=sys.stderr)
+        write_names(path, rows, results)
+        print("Wrote cleaned names next to the input.", file=sys.stderr)
+    print(report)
 
     return 1 if summary["hold_rows"] else 0
+
+
+def main() -> int:
+    try:
+        return run_main()
+    except (OSError, UnicodeError, ValueError, RecursionError, csv.Error):
+        fail_input("cannot process input or create output; check text and destination")
 
 
 if __name__ == "__main__":

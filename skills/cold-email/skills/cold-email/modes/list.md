@@ -155,19 +155,19 @@ python3 ${CLAUDE_PLUGIN_ROOT}/scripts/clean_names.py --file gtm/send-list.csv --
 # --acronym-max 4 keeps ALL CAPS company words of up to 4 letters as acronyms (default 3)
 ```
 
-It reads `first_name` and `company` when those columns exist, and uses `last_name` only as a clue. Every row gets the original, the cleaned value, and `ok` or `hold` with a reason. The email address is never changed.
+It reads `first_name` and `company` when those columns exist, and uses `last_name` only as a clue. Every row gets the original, the cleaned value, and `ok` or `hold` with a reason. The email address and original field whitespace are preserved exactly. JSONL values must be strings or null; null becomes an empty field. Other value types and invalid Unicode are bad input (exit 2), without echoing the input. Header names are still trimmed and lowercased. With `--write`, the destination must not exist, including as a directory or symlink. A complete file is published only after writing succeeds; failures exit 2 before the success report.
 
 **First name** (rules, in order):
 - Strips honorifics (Dr, Mr, Mrs, Ms, Prof, ...) and post-nominals (Jr, Sr, II, III, PhD, MD, MBA, CPA, ...).
-- Takes the first given name from a full name ("Mary Ann Smith" gives "Mary") and reads "Last, First" ("Smith, John" gives "John").
+- Takes the first given name from a full name ("Mary Ann Smith" gives "Mary") and reads "Last, First" ("Smith, John" gives "John"). Checks the whole field for roles and company words before choosing a comma component. A title before the comma conflicts with that order and holds unless `last_name` confirms the surname after the comma.
 - Fixes ALL CAPS and all lower case. Mixed case is left alone ("McDonald", "DeShawn"). Mc, O', D', and hyphenated names are cased by rule.
-- Holds: a bare initial, a title with no name, a role or company ("Sales Team", "Acme Inc"), digits or symbols, a placeholder (N/A), two letters in one case (could be initials), a Mac prefix in one case (MacDonald or Mackenzie: the source does not say), a name that starts with a particle ("de la Cruz"), and an empty result.
+- Holds: a bare initial, a title with no name, a role or company ("Sales Team", "Acme Inc"), digits or symbols, a placeholder (N/A), two cased letters in one case (could be initials; uncased names such as 민수, طه and 李 are kept), a Mac prefix in one case (MacDonald or Mackenzie: the source does not say), a name that starts with a particle ("de la Cruz"), unless an explicit matching `last_name` settles the given name ("Al Smith" with `last_name` "Smith"), and an empty result.
 
 **Company name:**
 - Strips legal suffixes with their punctuation (Inc, LLC, Ltd, Limited, Corp, Corporation, Co, GmbH, AG, SA, SAS, BV, NV, Pty Ltd, PLC, and a few more). "Smith & Co" keeps its Co. "Holdings" and "Group" stay.
-- Drops a tagline after ` | `, ` - ` or `: `.
+- Drops a tagline after ` | `, ` - ` or `: `. Keeps the first component even when empty, so a tagline alone cannot become the company name.
 - Fixes ALL CAPS only. Mixed case ("HubSpot") and all lower case are left as the source has them. Words of up to `--acronym-max` letters, words with no vowel (HSBC), and words with a digit or `&` (3M, AT&T) stay as acronyms. A name that is only an acronym stays.
-- Holds: a bare domain, a name that becomes empty, a placeholder, and a person's name (a title or credential on a short name, or the contact's own name).
+- Holds: a bare domain, a name that becomes empty, a placeholder (checked again after tagline and suffix removal), and a person's name (a title or credential on a short name, or the contact's own name).
 
 Known limits, stated plainly: in an ALL CAPS company name a short real word ("NEW YORK CO") is treated as an acronym, so read the cleaned values before sending. A person's name that carries none of those signs is not detected as one. The script does not know which spelling a company uses on its own site.
 

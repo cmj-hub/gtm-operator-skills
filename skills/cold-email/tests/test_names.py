@@ -4,12 +4,16 @@
 Native dicts and mocked I/O only. Every name here is fictional.
 """
 
+import contextlib
+import csv
+import io
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from native_test_support import module, run_native
 
@@ -348,6 +352,125 @@ class BadInput(unittest.TestCase):
                                 input=b"\xff\xfe" + CANARY.encode(), capture_output=True, timeout=10)
         self.assertEqual(result.returncode, 2)
         self.assertNotIn(CANARY.encode(), result.stderr + result.stdout)
+
+
+class ReviewRegressions(unittest.TestCase):
+    def test_comma_order_clues_and_full_field_roles(self):
+        for raw in ("Dr. John, Smith", "Sales Team, John", "JOHN LLC, Jane"):
+            with self.subTest(raw=raw):
+                self.assertEqual(first(raw)[1], HOLD)
+        self.assertEqual(first("Dr. John, Smith", "Smith"), ("John", OK, ""))
+        self.assertEqual(first("Dr. John, Smith", "John")[1], HOLD)
+
+    def test_uncased_given_names_are_not_initials(self):
+        for raw in ("민수", "طه", "李"):
+            with self.subTest(raw=raw):
+                self.assertEqual(first(raw), (raw, OK, ""))
+
+    def test_explicit_surname_settles_particle_ambiguity(self):
+        self.assertEqual(first("Al Smith", "Smith"), ("Al", OK, ""))
+        self.assertEqual(first("al Smith")[1], HOLD)
+
+    def test_empty_company_head_and_normalized_placeholders_hold(self):
+        for raw in (" | Widgets for everyone", "- | tagline", "N/A | tagline", "unknown LLC"):
+            with self.subTest(raw=raw):
+                self.assertEqual(company(raw)[1], HOLD)
+
+    def test_json_and_native_reader_preserve_original_whitespace(self):
+        row = dict(email=" A@B.Example ", first_name=" Jane ", company=" Acme LLC ")
+        loaded, header = names.load_rows(None, json.dumps(row))
+        self.assertEqual(loaded, [row])
+        result = run_native("clean_names.py", ["--file", "private.csv", "--json"], [row])
+        item = json.loads(result.stdout)["results"][0]
+        self.assertEqual(item["email"], row["email"])
+        self.assertEqual(item["first_name"]["original"], row["first_name"])
+        self.assertEqual(names.clean_rows(loaded, header, 3)[0]["email"], row["email"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "list.jsonl"
+            path.write_text(json.dumps(row), encoding="utf-8")
+            result = run(["--file", str(path), "--write"])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            written = json.loads(path.with_name("list.names.jsonl").read_text())
+            self.assertEqual(written["email"], row["email"])
+            self.assertEqual(written["first_name"], row["first_name"])
+
+    def assert_bad(self, result):
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertNotIn(CANARY, result.stdout + result.stderr)
+        self.assertNotIn("Traceback", result.stdout + result.stderr)
+        self.assertEqual(result.stdout, "")
+
+    def test_parser_and_unicode_errors_are_sanitized(self):
+        for args in (["--format", CANARY], ["--" + CANARY], ["--acronym-max", CANARY],
+                     ["--file", CANARY + ".jsonl"]):
+            with self.subTest(args=args):
+                self.assert_bad(run(args))
+        for payload in ('{"email":"a@b.example","company":' + '9' * 5000 + '}',
+                        json.dumps(dict(email="a@b.example", company="\ud800", note=CANARY))):
+            with self.subTest(payload_kind="bad JSON value"):
+                self.assert_bad(run(["--stdin"], stdin=payload))
+
+    def test_wrong_field_types_are_bad_input(self):
+        for field in ("email", "first_name", "last_name", "company"):
+            for value in (True, 42, [CANARY], {"note": CANARY}):
+                row = dict(email="a@b.example", first_name="Jane", company="Acme", note=CANARY)
+                row[field] = value
+                with self.subTest(field=field, value_type=type(value).__name__):
+                    self.assert_bad(run(["--stdin"], stdin=json.dumps(row)))
+        result = run(["--stdin", "--json"], stdin=json.dumps(dict(email="a@b.example", first_name=None)))
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(json.loads(result.stdout)["results"][0]["first_name"]["original"], "")
+
+    def test_csv_parser_failure_is_sanitized(self):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch.object(names.csv, "DictReader", side_effect=csv.Error(CANARY)), \
+             patch.object(names, "read_text", return_value="opaque private input"), \
+             patch.object(sys, "argv", ["clean_names.py", "--file", "private.csv"]), \
+             contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            with self.assertRaises(SystemExit) as error:
+                names.main()
+        self.assert_bad(subprocess.CompletedProcess([], error.exception.code, stdout.getvalue(), stderr.getvalue()))
+
+    def test_existing_output_directory_and_symlinks_are_untouched(self):
+        for kind in ("file", "directory", "symlink", "dangling"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "list.jsonl"
+                original = json.dumps(dict(email="a@b.example", first_name="Jane"))
+                path.write_text(original, encoding="utf-8")
+                out = path.with_name("list.names.jsonl")
+                if kind == "file":
+                    out.write_text(CANARY)
+                elif kind == "directory":
+                    out.mkdir()
+                else:
+                    out.symlink_to(path if kind == "symlink" else path.with_name("absent"))
+                self.assert_bad(run(["--file", str(path), "--write"]))
+                self.assertEqual(path.read_text(), original)
+                if kind == "file":
+                    self.assertEqual(out.read_text(), CANARY)
+                elif kind in ("symlink", "dangling"):
+                    self.assertTrue(out.is_symlink())
+                self.assertEqual(sorted(p.name for p in Path(tmp).iterdir()),
+                                 ["list.jsonl", "list.names.jsonl"])
+
+    def test_failed_write_leaves_no_partial_destination(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "list.jsonl"
+            path.write_text(json.dumps(dict(email="a@b.example", first_name="Jane")))
+            actual_dumps = names.json.dumps
+            calls = []
+
+            def fail_during_write(*args, **kwargs):
+                calls.append(None)
+                # Fail after the formatted report and one successfully written row.
+                if len(calls) == 3:
+                    raise OSError(CANARY)
+                return actual_dumps(*args, **kwargs)
+
+            with patch.object(names.json, "dumps", side_effect=fail_during_write):
+                result = run_native("clean_names.py", ["--file", str(path), "--write", "--json"], rows())
+            self.assert_bad(result)
+            self.assertEqual([p.name for p in Path(tmp).iterdir()], ["list.jsonl"])
 
 
 if __name__ == "__main__":

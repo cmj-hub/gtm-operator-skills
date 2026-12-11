@@ -2,6 +2,12 @@
 
 ## Unreleased: name cleaning
 
+### Fixed
+- Name cleaner output uses an atomic, exclusive destination and refuses existing files, directories and symlinks. Failed writes leave no partial destination and print no success report.
+- Bad arguments, JSON conversion limits, invalid Unicode, parser failures and I/O errors exit 2 without echoing input or printing a traceback. JSONL cells must be strings or null; null keeps its empty-field behavior.
+- Comma names check the whole field for roles and company words and hold conflicting title/order clues. An explicit matching surname resolves the particle ambiguity in "Al Smith". Uncased short given names are kept.
+- Company cleaning holds empty tagline heads and rechecks emptiness and placeholders after normalization. Loading preserves email and original field whitespace.
+
 ### Added
 - `list` mode: `scripts/clean_names.py` cleans the `first_name` and `company` merge fields. First names lose honorifics and post-nominals, give the first given name, read "Last, First" and get normal case (Mc, O', hyphen kept). Company names lose legal suffixes and taglines and get normal case for ALL CAPS, keeping short acronyms (`--acronym-max`, default 3). Each value is `ok` or `hold` with a reason; a bare initial, a role or company in the name field, symbols, a bare domain, a person's name and an empty result are held for a human, never guessed or dropped. The email address is never changed. `--write` adds `<input>.names.jsonl`. Tests in `tests/test_names.py`, eval `clean-merge-names`.
 
