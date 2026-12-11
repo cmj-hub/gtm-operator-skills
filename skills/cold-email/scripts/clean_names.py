@@ -70,6 +70,10 @@ PARTICLES = {"de", "del", "della", "di", "da", "van", "von", "der", "den", "la",
 SMALL_WORDS = {"a", "an", "and", "at", "by", "de", "der", "for", "in", "la", "le", "of", "on",
                "or", "the", "to", "van", "von", "y"}
 
+# Match department phrases without banning their individual words as names.
+ROLE_PHRASES = {("customer", "success"), ("human", "resources"),
+                ("business", "development")}
+
 # A word here in a first-name field means the field holds a role or a company.
 ROLE_WORDS = {
     "ceo", "cfo", "cto", "coo", "cmo", "cro", "vp", "svp", "evp", "president", "founder",
@@ -286,6 +290,11 @@ def clean_first_name(raw: str, last_name: str = "") -> Result:
     if not valid_name_letters(text.strip(" .,'’-"), " .,'’-"):
         return hold("digits or symbols in the name")
 
+    phrase_words = [key_of(t) for t in re.split(r"[\s,\-]+", text)]
+    if any(tuple(phrase_words[i:i + len(phrase)]) == phrase
+           for phrase in ROLE_PHRASES for i in range(len(phrase_words))):
+        return hold("a department in the name field")
+
     # Inspect the entire field before choosing a comma component.
     if any(LEGAL_SUFFIX_RE.search(part.strip()) for part in text.split(",")):
         return hold("a role or company in the name field")
@@ -418,6 +427,12 @@ def is_acronym(token: str, acronym_max: int) -> bool:
 def fix_all_caps(words: List[str], acronym_max: int) -> Optional[List[str]]:
     out = []
     for i, tok in enumerate(words):
+        if "-" in tok:
+            fixed_parts = fix_all_caps(tok.split("-"), acronym_max)
+            if fixed_parts is None:
+                return None
+            out.append("-".join(fixed_parts))
+            continue
         low = key_of(tok)
         if is_acronym(tok, acronym_max) and not (low in SMALL_WORDS and i > 0):
             out.append(tok)
@@ -502,6 +517,15 @@ def clean_company(raw: str, first_name: str = "", last_name: str = "",
         bare = person_key(name, "")
         if sorted(bare) == sorted(contact):
             return hold("looks like a person's name (the contact's own)")
+
+    given, given_status, _ = clean_first_name(first_name, last_name)
+    surname = person_key(last_name, "")
+    bare = person_key(name, "")
+    # Known endpoints identify the contact even when middle names differ.
+    # Extra words after the surname remain company extensions, not middles.
+    if (given_status == OK and surname and len(bare) >= 1 + len(surname)
+            and bare[0] == key_of(given) and bare[-len(surname):] == surname):
+        return hold("looks like a person's name (the contact's own)")
 
     letters = [c for c in name if c.isalpha()]
     if letters and all(c.isupper() for c in letters):

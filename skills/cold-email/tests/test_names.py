@@ -751,5 +751,56 @@ class SixthReviewRegressions(unittest.TestCase):
                 self.assertEqual(company(raw)[1], HOLD)
 
 
+class SeventhReviewRegressions(unittest.TestCase):
+    def test_department_phrases_hold_before_given_name_selection(self):
+        for phrase in ("Customer Success", "Human Resources", "Business Development"):
+            for raw in (phrase, phrase.upper(), phrase.lower(), "Dr. " + phrase,
+                        "Quill, " + phrase, phrase.replace(" ", "-")):
+                with self.subTest(raw=raw):
+                    self.assertEqual(first(raw)[1], HOLD)
+                    result = run(["--stdin", "--json"], stdin=json.dumps(
+                        dict(email="person@organization.example", first_name=raw)))
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    value = json.loads(result.stdout)["results"][0]["first_name"]
+                    self.assertEqual((value["cleaned"], value["status"]), ("", HOLD))
+        for raw in ("Human Quill", "Customer Quill", "Business Quill"):
+            self.assertEqual(first(raw), (raw.split()[0], OK, ""))
+
+    def test_company_hyphen_components_keep_acronyms(self):
+        for raw, want in (("ABC-TECH LLC", "ABC-Tech"),
+                          ("ACME-USA LLC", "Acme-USA"),
+                          ("XYZ-CONSULTING LLC", "XYZ-Consulting"),
+                          ("ACME (ABC-TECH) LLC", "Acme (ABC-Tech)"),
+                          ("ACME-AND-FOODS LLC", "Acme-and-Foods")):
+            with self.subTest(raw=raw):
+                self.assertEqual(company(raw), (want, OK, ""))
+                result = run(["--stdin", "--json"], stdin=json.dumps(
+                    dict(email="person@organization.example", company=raw)))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                value = json.loads(result.stdout)["results"][0]["company"]
+                self.assertEqual((value["cleaned"], value["status"]), (want, OK))
+        self.assertEqual(company("ACME-USA LLC", acronym_max=4), ("ACME-USA", OK, ""))
+        self.assertEqual(company("ABC-MACDONALD LLC")[1], HOLD)
+
+    def test_own_name_companies_hold_with_middle_names_in_either_field(self):
+        for given, surname, raw in (
+                ("Jane", "Quill", "Jane A. Quill"),
+                ("Jane Ann Quill", "Quill", "Jane Quill"),
+                ("Jane A.", "Quill", "Jane Quill LLC"),
+                ("Quill, Jane Ann", "Quill", "Jane A. Quill LLC"),
+                ("Jane", "de Quill", "Jane Ann de Quill LLC"),
+                ("Jane Ann", "Quill", "Jane Marie Quill")):
+            with self.subTest(given=given, raw=raw):
+                self.assertEqual(company(raw, given, surname)[1], HOLD)
+                result = run(["--stdin", "--json"], stdin=json.dumps(dict(
+                    email="person@organization.example", first_name=given,
+                    last_name=surname, company=raw)))
+                self.assertEqual(result.returncode, 1, result.stderr)
+                value = json.loads(result.stdout)["results"][0]["company"]
+                self.assertEqual((value["cleaned"], value["status"]), ("", HOLD))
+        for raw in ("Jane Quill Foods", "Jane Ann Quill Foods LLC", "Jane Other Foods"):
+            self.assertEqual(company(raw, "Jane Ann", "Quill")[1], OK)
+
+
 if __name__ == "__main__":
     unittest.main()

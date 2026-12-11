@@ -3,6 +3,9 @@
 ## Unreleased: name cleaning
 
 ### Fixed
+- Department phrases hold before given-name selection without banning individual words.
+- Hyphenated company components preserve short acronyms using the configured limit.
+- Own-name company checks hold middle-name and initial variations in either field while preserving company extensions after the surname.
 - Dotted supported credentials clean like undotted forms in first names and hold in company fields; personal initials such as J.R. remain distinct from Jr.
 - Company ordinals II, III and IV stay with commercial words or a removed legal suffix. Other credentials and the contact's own name still hold. Leading-honorific brands remain manual-review holds, documented in list mode.
 - Confirmed surnames such as Sales, Head and Jobs no longer trigger role holds in supported full-name formats; roles elsewhere and company suffixes still hold.
