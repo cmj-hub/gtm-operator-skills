@@ -25,7 +25,7 @@ Any cheap yes/no classifier works. The scorer does not call one and does not car
 
 Ask one thing at a time:
 
-1. Ask one yes/no question about one company. Set `question.one_condition: true` once you have checked it asks one thing. Treat any `Check:` lines as prompts to re-read, not refusals. Label agreement across rounds is the real test.
+1. Ask one yes/no question about one company. Set `question.one_condition: true` once you have checked it asks one thing. Treat any `Check:` lines as prompts to re-read, not refusals. Label agreement across rounds is the real test. The scorer refuses only a question it can see is open-ended: after any leading context ("Based on its website,"), one that opens with what, which, how or an instruction such as describe or list, or one that asks someone to describe the company. Wording it cannot place passes with a `Check:` line.
 2. What makes the answer yes? Write it as a description a stranger could apply.
 3. What makes the answer no? Name the lookalikes: the near misses the classifier will confuse with yes.
 
@@ -44,7 +44,7 @@ A batch of only likely yeses cannot show false positives. By default, the scorer
 ## Step 3: run it and get labels
 
 1. Run the question on the 10 rows with whatever cheap classifier the operator already uses. Record each answer as `yes`, `no` or `unsure`, and the probability if the classifier gives one. Do not guess a missing answer; use `unsure`.
-2. Ask the operator for labels one batch at a time. Show the 10 domains only, not the classifier's answers, so the labels stay independent. Ask for `yes` or `no` per company. If the operator cannot tell, leave the label empty and swap in another company.
+2. Ask the operator for labels one batch at a time. Use fresh companies each round: the scorer treats `www.acme.example` and `acme.example` as the same domain, and any other subdomain as its own. Show the 10 domains only, not the classifier's answers, so the labels stay independent. Ask for `yes` or `no` per company. If the operator cannot tell, leave the label empty and swap in another company.
 3. Add the round to `gtm/fit-tune.json`: `question_version`, then each row with `domain`, `answer`, `label` and the optional `probability`.
 
 Do not label rows yourself. The operator's label is the ground truth.

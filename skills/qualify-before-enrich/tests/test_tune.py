@@ -180,6 +180,44 @@ class Question(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(score(draft(question=dict(QUESTION, text=text))).returncode, 0)
 
+    def test_yes_no_wording_table(self):
+        """Every phrasing a review raised, plus variants: yes/no questions pass, open ones refuse."""
+        passes = (
+            "Based on its website, including its product pages, is this company a deposit-taking bank?",
+            "Based on its website and press releases, as of today, does this company accept deposits?",
+            "According to its filings, has this company raised a Series B?",
+            "In your view, is this company a deposit-taking bank?",
+            "Would you classify this company as a deposit-taking bank?",
+            "Do you consider this company a deposit-taking bank?",
+            "Would you say this company is a deposit-taking bank?",
+            "Can you tell me whether this company accepts deposits?",
+            "Is this company a bank, credit union or lender?",
+            "Does it accept customer deposits?",
+        )
+        for text in passes:
+            with self.subTest(text=text):
+                result = score(draft(question=dict(QUESTION, text=text)))
+                self.assertEqual(result.returncode, 0, result.stdout)
+        refuses = (
+            "Based on its website, including its product pages, what does this company sell?",
+            "In your view, which industry is this company in?",
+            "As of today, how many staff does it have?",
+            "Tell me what this company sells.",
+            "List this company's products",
+            "Please describe what this company sells",
+            "Can you tell me what this company sells?",
+            "Could you please explain what this company does?",
+        )
+        for text in refuses:
+            with self.subTest(text=text):
+                self.assert_question_refused(text, "not a yes or no question")
+
+    def test_undecided_opening_warns_and_passes(self):
+        result = score(draft(question=dict(QUESTION, text="This company is a deposit-taking bank?")), "--json")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertTrue(any("does not open with is, does, has or can" in w
+                            for w in json.loads(result.stdout)["warnings"]))
+
     def test_punctuation_inside_company_names_still_passes(self):
         for text in ("Is this company Acme Inc.?",
                      "Is this company Example: Holdings?",
@@ -203,6 +241,21 @@ class Question(unittest.TestCase):
     def test_same_yes_and_no_description_refused(self):
         q = dict(QUESTION, no=QUESTION["yes"])
         self.assertTrue(has(draft(question=q), "yes and no descriptions are the same"))
+
+
+class WebsiteAliases(unittest.TestCase):
+    def test_www_alias_is_the_same_company(self):
+        data = draft()
+        data["rounds"][1]["rows"] = [dict(r, domain="www." + r["domain"]) for r in make_rows("a")]
+        self.assertTrue(has(data, "round 2 repeats 10 domains"))
+        data = draft()
+        data["rounds"][1]["rows"][1]["domain"] = "WWW." + data["rounds"][1]["rows"][0]["domain"] + "."
+        self.assertTrue(has(data, "round 2 lists a domain twice"))
+
+    def test_other_subdomains_stay_distinct(self):
+        data = draft()
+        data["rounds"][1]["rows"] = [dict(r, domain="shop." + r["domain"]) for r in make_rows("a")]
+        self.assertTrue(tune.check(data)["ok"], reasons(data))
 
 
 class DeclarationAndWarnings(unittest.TestCase):

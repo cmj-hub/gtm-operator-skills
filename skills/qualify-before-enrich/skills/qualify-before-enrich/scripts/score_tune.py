@@ -12,14 +12,18 @@ rows (about ten) with the classifier's answer and the operator's label.
 
 The question is refused when it:
   1. is missing, or has no yes or no description (or the two are the same)
-  2. is not answerable yes or no (opens with which, what, how many ...)
+  2. is open-ended: after any leading context ("Based on its website,") it opens
+     with what, which, how or an instruction such as describe or list, or it asks
+     someone to describe the company ("Can you describe ...?"); wording that
+     opens neither way passes with a Check: line
   3. lacks the operator's confirmation that it tests one condition
 
 The question is ready to scale only when the last two rounds:
   4. each have at least `min_rows` labelled rows (default 10)
   5. each reach `agreement_floor` (default 1.0, that is 100%)
   6. used the same question version, and it is the question now written
-  7. cover different companies (no domain in both rounds)
+  7. cover different companies (no domain in both rounds; www.x and x are the
+     same domain, any other subdomain is its own)
   8. together meet `min_per_label` for each label (default 2)
 An `unsure` answer counts as a disagreement. The defaults are settable cut-offs,
 not industry facts.
@@ -59,17 +63,19 @@ LABELS = {"yes", "no"}
 
 OPENERS = {"is", "are", "was", "were", "does", "do", "did", "has", "have", "had",
            "can", "could", "will", "would", "should", "might", "may", "must"}
-READER_SUBJECT = re.compile(r"^\S+\s+(?:you|we|I)\b", re.I)
 CONTRACTIONS = {word + "n't" for word in OPENERS if word not in {"can", "will", "may"}}
 CONTRACTIONS.update({"can't", "won't", "shan't"})
-# A request asks a person to describe the company ("Can someone describe what this company sells?").
-# Only a person subject makes it a request ("they" usually means the company, so it is not one);
-# any other subject is the company or its product doing
-# something ("Can this platform tell whether an invoice is fraudulent?"), which is a capability question.
-INDIRECT_REQUEST = re.compile(
-    r"^(?:can|could|will|would|should|may|might)\s+"
-    r"(?:someone|somebody|anyone|anybody|people|the\s+(?:operator|reader|user|team|analyst))\s+"
-    r"(?:\w+\s+)?(?:describe|explain|list|summari[sz]e|tell|outline)\b", re.I)
+# Refuse only on positive evidence. Open words start an open question or an instruction.
+OPEN_WORDS = {"what", "which", "who", "whom", "whose", "why", "where", "when", "how",
+              "describe", "explain", "list", "summarize", "summarise", "outline", "tell", "name",
+              "identify", "give", "provide"}
+# A describe-request asks a person to describe the company ("Can you describe what this company
+# sells?"). "They" usually means the company, and "tell me whether" is still a yes/no ask, so
+# neither is one; a capability question ("Can this platform tell whether ...") has no person subject.
+DESCRIBE_REQUEST = re.compile(
+    r"^(?:\w+)\s+(?:you|we|i|someone|somebody|anyone|anybody|people|"
+    r"the\s+(?:operator|reader|user|team|analyst))\s+(?:please\s+)?(?:\w+\s+)?"
+    r"(?:describe|explain|list|summari[sz]e|tell|outline)\b(?!\s+(?:me\s+|us\s+)?(?:whether|if)\b)", re.I)
 TERMINAL_OR_NOT = re.compile(r"\s+or\s+not\s*([?.!]?)$", re.I)
 HOSTNAME = re.compile(
     r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
@@ -78,8 +84,10 @@ HOSTNAME = re.compile(
 
 def question_warnings(text: str) -> List[str]:
     """Surface wording for human review, without trying to parse its meaning."""
-    text = TERMINAL_OR_NOT.sub(r"\1", text)
     warnings = []
+    if question_clause(text.replace("’", "'"))[0] == "undecided":
+        warnings.append("the question does not open with is, does, has or can: confirm it is a yes or no question")
+    text = TERMINAL_OR_NOT.sub(r"\1", text)
     for word in ("and", "or", "&", "but", "while", "whereas", "yet", "as well as"):
         pattern = re.escape(word) if word == "&" else r"\b" + word + r"\b"
         if re.search(pattern, text, re.I):
@@ -194,6 +202,8 @@ def read_row(value: object) -> dict:
     domain = one_line(value.get("domain"), "domain", required=True).lower()
     if domain.endswith("."):
         domain = domain[:-1]
+    if domain.startswith("www.") and "." in domain[4:]:
+        domain = domain[4:]  # the same website; any other subdomain counts as its own company
     if not domain:
         fail_input("each row needs a domain")
     if len(domain) > 253 or not HOSTNAME.fullmatch(domain):
@@ -230,26 +240,34 @@ def read_rounds(data: dict) -> List[dict]:
     return rounds
 
 
-def leading_context_removed(text: str) -> str:
-    """Drop one short leading phrase ("Based on its website, ") when an auxiliary follows it,
-    so the yes/no and reader checks look at the question itself."""
-    head, sep, rest = text.partition(",")
-    first = re.findall(r"[A-Za-z']+", rest)
-    if sep and "?" not in head and len(head) <= 80 and first and first[0].lower() in OPENERS | CONTRACTIONS:
-        return rest.strip()
-    return text
+def question_clause(text: str) -> tuple:
+    """Find the clause that decides the question's shape. Walk the clause starts (the text, then
+    after each comma): an auxiliary means yes/no, an open question word or an instruction means
+    open-ended, anything else ("Based on its website,") is context and the walk goes on.
+    Returns ("yes/no" | "open" | "undecided", clause)."""
+    clauses = [text] + [text[i + 1:] for i, ch in enumerate(text) if ch == ","]
+    for clause in clauses:
+        words = [w.lower() for w in re.findall(r"[A-Za-z']+", clause)]
+        while words and words[0] == "please":
+            words = words[1:]
+        if not words:
+            continue
+        if words[0] in OPENERS | CONTRACTIONS:
+            return "yes/no", clause.strip()
+        if words[0] in OPEN_WORDS:
+            return "open", clause.strip()
+    return "undecided", text
 
 
 def question_problems(q: dict) -> List[str]:
     out = []
     if not q["text"]:
         return ["missing question"]
-    core = leading_context_removed(q["text"].replace("’", "'"))
-    words = re.findall(r"[A-Za-z']+", core)
-    if not words or words[0].lower() not in OPENERS | CONTRACTIONS:
-        out.append("not a yes or no question: it does not open with is, does, has or can")
-    if READER_SUBJECT.search(core) or INDIRECT_REQUEST.search(core):
-        out.append("not a yes or no question about the company: it addresses the reader")
+    shape, clause = question_clause(q["text"].replace("’", "'"))
+    if shape == "open":
+        out.append("not a yes or no question: it asks what, which or how, or asks for a description")
+    elif shape == "yes/no" and DESCRIBE_REQUEST.search(clause):
+        out.append("not a yes or no question about the company: it asks someone to describe it")
     if re.search(r"\?\s*\S", q["text"]):
         out.append("text follows the question mark")
     if not q["one_condition"]:
