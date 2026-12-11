@@ -151,6 +151,10 @@ def parse_json(text: str) -> dict:
         fail_input("invalid JSON")
     if not isinstance(data, dict):
         fail_input("JSON must be an object")
+    try:  # JSON allows an escaped lone surrogate; it cannot be printed, so it is bad input
+        json.dumps(data, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:
+        fail_input("invalid text in JSON")
     return data
 
 

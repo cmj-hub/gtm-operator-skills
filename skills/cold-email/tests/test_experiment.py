@@ -209,6 +209,12 @@ class ReviewRound2(unittest.TestCase):
             self.assertEqual(result.returncode, 2, stdin[:60])
             self.assertNotIn("Traceback", result.stderr)
 
+    def test_lone_surrogate_exits_2(self):
+        for extra in ([], ["--json"]):
+            result = run(["--stdin", *extra], stdin='{"hypothesis":"x","type":"copy","changes":["copy"],"metric":"\\ud800"}')
+            self.assertEqual(result.returncode, 2, extra)
+            self.assertNotIn("Traceback", result.stderr)
+
     def test_bad_arguments_are_not_echoed(self):
         result = run(["--super-secret-canary"])
         self.assertEqual(result.returncode, 2)
