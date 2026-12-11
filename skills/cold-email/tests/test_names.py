@@ -988,6 +988,15 @@ class TenthReviewRegressions(unittest.TestCase):
             with self.subTest(raw=raw):
                 self.cli_value("company", raw, status=OK, cleaned=want)
 
+    def test_surname_clue_is_normalized_before_compound_rules(self):
+        for raw, last in (("John Smith Jr.", "Smith Jr."), ("John Smith III", "Smith III"),
+                          ("John Smith", "Smith Jr."), ("Jos\u00e9 Garc\u00eda", "Garci\u0301a")):
+            with self.subTest(raw=raw, last=last):
+                cleaned = "Jos\u00e9" if raw.startswith("Jos") else "John"
+                self.cli_value("first_name", raw, last, OK, cleaned)
+        # a compound word that matches any surname word is unresolved
+        self.cli_value("first_name", "John Smith", "Smith-Jones")
+
     def test_three_given_words_need_a_particle_or_a_higher_limit(self):
         self.cli_value("first_name", "Mary Ann Smithson", "Smith")
         self.cli_value("first_name", "Maria del Carmen", "Quill", OK, "Maria del Carmen")

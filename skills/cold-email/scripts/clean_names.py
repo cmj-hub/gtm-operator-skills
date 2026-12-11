@@ -311,7 +311,12 @@ def clean_first_name(raw: str, last_name: str = "",
     # Inspect the entire field before choosing a comma component.
     if any(LEGAL_SUFFIX_RE.search(part.strip()) for part in text.split(",")):
         return hold("a role or company in the name field")
-    last = " ".join((last_name or "").split()).lower()
+    # Compare the surname clue in the same form as the name: NFC, and without a
+    # generational suffix or credential ("Smith Jr." is the surname Smith).
+    last_words = unicodedata.normalize("NFC", " ".join((last_name or "").split())).lower().split()
+    while len(last_words) > 1 and post_key(last_words[-1]) in POSTNOMINALS:
+        last_words.pop()
+    last = " ".join(last_words)
     parts = [p.strip() for p in text.split(",")]
     parts = [p for p in parts if p]
     # Only trailing credential components are safe to discard. An interior
@@ -385,6 +390,8 @@ def clean_first_name(raw: str, last_name: str = "",
     if (last and len(words) >= 2
             and sum(word.lower() not in COMPOUND_PARTICLES for word in words) <= compound_max_words
             and all(word.lower() != last for word in words)
+            and not any(part.lower() in set(re.split(r"[\s\-]+", last))
+                        for word in words for part in re.split(r"[\-]", word))
             and " ".join(words[1:]).lower() != last):
         if any(key_of(part) in COMPOUND_ROLE_WORDS
                for word in words for part in re.split(r"[-'’]", word)):
