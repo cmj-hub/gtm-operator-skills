@@ -38,7 +38,7 @@ Exit 1 lists each problem as `- what → change`. Fix the card before the first 
 
 ## Step 3: read out
 
-When both arms reach the floor, add `baseline` and `variant` with `sent` and `positive_replies` (count positives with the `reply` mode), then the call: `variant wins`, `baseline wins` or `no difference`, and `about` naming what the call is about. Run the scorer again. With no call it prints the call the counts support.
+When both arms reach the floor, add `baseline` and `variant` with `sent` and `positive_replies` (count positives with the `reply` mode), then the call: `variant wins`, `baseline wins`, `no difference` or `inconclusive`, and `about` naming what the call is about. Run the scorer again. With no call it prints the call the counts support.
 
 Report:
 
@@ -52,7 +52,9 @@ Report:
 ## What a test can and cannot say
 
 - Before the floor, there is no call. Watching a test and stopping when it looks good finds winners that are not there.
-- Under 10 positive replies in all, p of 0.05 or more, or arms so uneven that the smaller arm expects under 5 positives at the pooled rate, the call is "no difference". That is a result: keep the cheaper arm.
+- A winner needs 10 or more positive replies in all, a smaller arm that expects 5 or more positives and 5 or more non-replies at the pooled rate, and p under 0.05.
+- With enough data (the first two hold) and p of 0.05 or more, the call is "no difference": no gap was detected at this sample. That does not prove the arms are equal. Keeping the cheaper arm is a cost choice, not a finding.
+- Without enough data the call is "inconclusive": keep running, or stop and log it as inconclusive. Never log it as "no difference".
 - A list test says nothing about copy, and the reverse. A combined test cannot say which change won; turn its lead into a single-variable test.
 
 ## References

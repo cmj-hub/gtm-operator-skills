@@ -66,14 +66,15 @@ MAX_INPUT_BYTES = 2_000_000
 DEFAULT_FLOOR = 300
 HARD_MIN_FLOOR = 200
 MIN_POSITIVES = 10
-MIN_EXPECTED = 5  # expected positives in the smaller arm for the z-test to hold
+MIN_EXPECTED = 5  # expected positives and non-replies in the smaller arm for the z-test to hold
 ALPHA = 0.05
 
 TYPES = {"list", "copy", "offer", "combined"}
 CONTENT = {"list", "copy", "offer"}
 SETUP = {"infrastructure", "timing"}
 METRICS = {"positive_reply_rate", "positive_replies_per_sent"}
-CALLS = {"variant wins", "baseline wins", "no difference"}
+CALLS = {"variant wins", "baseline wins", "no difference", "inconclusive"}
+MAX_COUNT = 10 ** 12  # larger numbers are not real send counts
 
 NEXT_FIX = "Next: fix the lines above and run this again."
 
@@ -89,9 +90,10 @@ FIXES = [
     ("sample floor too low", f"set min_sent_per_arm to {HARD_MIN_FLOOR} or more"),
     ("readout needs both arms", "add sent and positive_replies for baseline and variant"),
     ("concluded early", "clear conclusion and keep both arms running to the floor"),
-    ("too few positive replies", "keep running, or call it no difference"),
+    ("too few positive replies", "keep running, or call it inconclusive"),
     ("not significant", "call it no difference, or keep running with a higher floor"),
-    ("arms too uneven", "send the smaller arm until it expects 5 or more positives, or call it no difference"),
+    ("arms too uneven", "send the smaller arm until it expects 5 or more positives and non-replies, or call it inconclusive"),
+    ("too little data", "call it inconclusive, or keep running"),
     ("call contradicts the counts", "make the call the counts support"),
     ("claim outside the test", "claim only what this test varied; test the rest on its own"),
 ]
@@ -144,7 +146,7 @@ def read_stdin_text() -> str:
 
 def parse_json(text: str) -> dict:
     try:
-        data = json.loads(text)
+        data = json.loads(text, parse_constant=reject_constant)  # NaN and Infinity are not numbers here
     except (ValueError, RecursionError):  # JSONDecodeError, and the int-digit limit
         fail_input("invalid JSON")
     if not isinstance(data, dict):
@@ -173,6 +175,17 @@ def word_list(data: dict, key: str, allowed: set) -> List[str]:
     return sorted(set(out))
 
 
+class QuietParser(argparse.ArgumentParser):
+    """argparse errors repeat what was typed; this one never echoes input."""
+
+    def error(self, message):  # noqa: D401 - argparse hook
+        fail_input("unknown or malformed arguments; see --help")
+
+
+def reject_constant(name):
+    fail_input("invalid JSON")
+
+
 def arm(data: dict, key: str) -> Optional[dict]:
     value = data.get(key)
     if value is None:
@@ -181,8 +194,8 @@ def arm(data: dict, key: str) -> Optional[dict]:
         fail_input(f"{key} must be an object")
     sent, pos = value.get("sent"), value.get("positive_replies")
     for n in (sent, pos):
-        if isinstance(n, bool) or not isinstance(n, int) or n < 0:
-            fail_input(f"{key} needs sent and positive_replies as whole numbers of 0 or more")
+        if isinstance(n, bool) or not isinstance(n, int) or not 0 <= n <= MAX_COUNT:
+            fail_input(f"{key} needs sent and positive_replies as whole numbers from 0 to {MAX_COUNT}")
     if pos > sent:
         fail_input(f"{key}: positive_replies cannot exceed sent")
     return {"sent": sent, "positive_replies": pos}
@@ -202,11 +215,12 @@ def two_proportion_p(a: dict, b: dict) -> float:
 
 
 def expected_small_arm(a: dict, b: dict) -> float:
+    """The smaller of expected positives and expected non-replies in the smaller arm."""
     n1, n2 = a["sent"], b["sent"]
     if not n1 or not n2:
         return 0.0
     pooled = (a["positive_replies"] + b["positive_replies"]) / (n1 + n2)
-    return pooled * min(n1, n2)
+    return min(pooled, 1 - pooled) * min(n1, n2)
 
 
 def rate(a: dict) -> float:
@@ -225,7 +239,7 @@ def check(data: dict) -> dict:
         fail_input("min_sent_per_arm must be a whole number over 0")
     call = text_field(data, "conclusion").lower()
     if call and call not in CALLS:
-        fail_input("conclusion must be variant wins, baseline wins or no difference")
+        fail_input("conclusion must be variant wins, baseline wins, no difference or inconclusive")
     about = word_list(data, "about", CONTENT)
     baseline, variant = arm(data, "baseline"), arm(data, "variant")
 
@@ -270,8 +284,9 @@ def check(data: dict) -> dict:
         stage = "running" if short else "readout"
         leader = "variant wins" if rate(variant) > rate(baseline) else "baseline wins"
         expected = expected_small_arm(baseline, variant)
-        callable_gap = positives >= MIN_POSITIVES and expected >= MIN_EXPECTED and p < ALPHA
-        suggested = "" if short else (leader if callable_gap else "no difference")
+        enough = positives >= MIN_POSITIVES and expected >= MIN_EXPECTED
+        callable_gap = enough and p < ALPHA
+        suggested = "" if short else (leader if callable_gap else ("no difference" if enough else "inconclusive"))
         readout = dict(baseline_rate=round(rate(baseline), 4), variant_rate=round(rate(variant), 4),
                        p_value=round(p, 4), positives=positives)
         if call and short:
@@ -281,14 +296,17 @@ def check(data: dict) -> dict:
                 reasons.append(f"too few positive replies to call a winner: {positives} (need {MIN_POSITIVES})")
             elif expected < MIN_EXPECTED:
                 reasons.append(f"arms too uneven to call a winner: the smaller arm expects "
-                               f"{expected:.1f} positives (need {MIN_EXPECTED})")
+                               f"{expected:.1f} positives or non-replies (need {MIN_EXPECTED})")
             elif p >= ALPHA:
                 reasons.append(f"not significant: p = {p:.2f}")
             elif call != leader:
                 reasons.append(f"call contradicts the counts: the counts say {leader}")
         elif call == "no difference" and callable_gap:
             reasons.append(f"call contradicts the counts: the gap is significant (p = {p:.3f}), {leader}")
-        if call and about:
+        elif call == "no difference" and not enough:
+            reasons.append(f"too little data to call no difference: {positives} positive replies, "
+                           f"smaller arm expects {expected:.1f}")
+        if call and call != "inconclusive" and about:
             outside = about if kind == "combined" else [a for a in about if a != kind]
             if outside:
                 reasons.append(f"claim outside the test: a {kind or 'untyped'} test cannot show {', '.join(outside)}")
@@ -331,7 +349,7 @@ def format_text(result: dict, data: dict) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
+    parser = QuietParser(
         description="Score a cold-email experiment card and its readout",
         epilog="example: python3 scripts/score_experiment.py --file examples/experiment.json   # exit 0",
     )

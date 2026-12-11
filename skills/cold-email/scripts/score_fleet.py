@@ -11,6 +11,7 @@ order, and stops at the first that applies:
   AUTH_FIX               SPF, DKIM or DMARC incomplete: fixable, never cancelled
   CHECK_AUTH             auth not confirmed: run the deliverability mode first
   TOO_YOUNG              under the age floor (default 30 days) or undated
+  NEEDS_DATA             sent, replies or bounces missing (unknown is not zero)
   LOW_SAMPLE             under the send floor (default 200 sends)
   BOUNCE_SAMPLE          bounce rate high, too few bounces classified (default 30)
   LIST_PROBLEM           most bounces are recipients that do not exist
@@ -23,7 +24,7 @@ order, and stops at the first that applies:
   NOT_DELIVERABILITY     lands in the inbox and still gets no replies
 
 With `daily_target` and `per_domain_daily` it then plans capacity.
-Only active domains that are neither burned nor waiting on an auth fix
+Only active domains that are neither burned nor waiting on a fix
 count as usable now. It promotes warmed reserves that pass auth and are
 not blocklisted, credits domains warming or under repair against the
 buy, and buys the rest. Any gap left today is reported even when the
@@ -79,6 +80,7 @@ from typing import List, Optional
 
 MAX_INPUT_BYTES = 2_000_000
 MAX_DOMAINS = 5_000
+MAX_COUNT = 10 ** 12  # larger numbers are not real fleet counts
 
 SHARES = {"reply_floor", "bounce_ceiling", "placement_floor", "sender_share_burned", "sender_share_list"}
 DEFAULTS = {
@@ -92,7 +94,7 @@ DEFAULTS = {
     "sender_share_list": 0.25,
 }
 STATUSES = {"active", "reserve", "warmup"}
-UNUSABLE_UNTIL_FIXED = {"AUTH_FIX", "CHECK_AUTH"}
+UNUSABLE_UNTIL_FIXED = {"AUTH_FIX", "CHECK_AUTH", "NEEDS_DATA"}
 NO_ACTION = {"WARMING", "RESERVE", "TOO_YOUNG", "LOW_SAMPLE", "HEALTHY"}
 
 NEXT_OK = "Next: run this again next week; score Monday's send list first (/cold-email:cold-email list)."
@@ -139,7 +141,7 @@ def read_stdin_text() -> str:
 
 def parse_json(text: str) -> dict:
     try:
-        data = json.loads(text)
+        data = json.loads(text, parse_constant=reject_constant)  # NaN and Infinity are not numbers here
     except (ValueError, RecursionError):  # JSONDecodeError, and the int-digit limit
         fail_input("invalid JSON")
     if not isinstance(data, dict):
@@ -148,13 +150,28 @@ def parse_json(text: str) -> dict:
 
 
 # ---------------- validation ----------------
+class QuietParser(argparse.ArgumentParser):
+    """argparse errors repeat what was typed; this one never echoes input."""
 
-def count(row: dict, key: str) -> int:
-    value = row.get(key, 0)
+    def error(self, message):  # noqa: D401 - argparse hook
+        fail_input("unknown or malformed arguments; see --help")
+
+
+def reject_constant(name):
+    fail_input("invalid JSON")
+
+
+def ceil_div(a: int, b: int) -> int:
+    return -(-a // b)
+
+
+def count(row: dict, key: str, missing: Optional[int] = 0) -> Optional[int]:
+    """A missing count is `missing` (None for sent, replies and bounces: unknown is not zero)."""
+    value = row.get(key)
     if value is None:
-        return 0
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        fail_input(f"{key} must be a whole number of 0 or more")
+        return missing
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MAX_COUNT:
+        fail_input(f"{key} must be a whole number from 0 to {MAX_COUNT}")
     return value
 
 
@@ -163,7 +180,7 @@ def fraction(row: dict, key: str) -> Optional[float]:
     if value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 1:
-        fail_input(f"{key} must be a share between 0 and 1")
+        fail_input(f"{key} must be a share between 0 and 1")  # NaN fails the range test too
     return float(value)
 
 
@@ -207,7 +224,7 @@ def thresholds(data: dict) -> dict:
     for key, value in given.items():
         if key not in DEFAULTS:
             fail_input("unknown key in thresholds")
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= MAX_COUNT:
             fail_input("thresholds must be numbers of 0 or more")
         if key in SHARES and value > 1:
             fail_input("share thresholds must be between 0 and 1")
@@ -232,11 +249,12 @@ def judge(row: dict, today: dt.date, t: dict) -> dict:
     if not isinstance(status, str) or status not in STATUSES:
         fail_input("status must be active, reserve or warmup")
 
-    sent, replies, bounces = count(row, "sent"), count(row, "replies"), count(row, "bounces")
+    sent, replies, bounces = (count(row, k, None) for k in ("sent", "replies", "bounces"))
     recipient, sender = count(row, "bounces_recipient"), count(row, "bounces_sender")
-    if replies > sent or bounces > sent:
+    missing = [k for k, v in (("sent", sent), ("replies", replies), ("bounces", bounces)) if v is None]
+    if sent is not None and ((replies or 0) > sent or (bounces or 0) > sent):
         fail_input("replies and bounces cannot exceed sent")
-    if recipient + sender > bounces:
+    if recipient + sender > (bounces or 0) and bounces is not None:
         fail_input("classified bounces cannot exceed bounces")
 
     age = row.get("age_days")
@@ -252,8 +270,8 @@ def judge(row: dict, today: dt.date, t: dict) -> dict:
         fail_input("blocklisted must be true, false or null")
     inbox, control = fraction(row, "placement_inbox"), fraction(row, "control_inbox")
 
-    reply_rate = replies / sent if sent else 0.0
-    bounce_rate = bounces / sent if sent else 0.0
+    reply_rate = replies / sent if sent and replies is not None else 0.0
+    bounce_rate = bounces / sent if sent and bounces is not None else 0.0
     out = dict(domain=name, status=status, age_days=age, sent=sent,
                reply_rate=round(reply_rate, 4), bounce_rate=round(bounce_rate, 4),
                blocklisted=bool(listed))
@@ -284,6 +302,9 @@ def judge(row: dict, today: dt.date, t: dict) -> dict:
         return give("TOO_YOUNG", "no age or first_send date; not judged")
     if age < t["min_age_days"]:
         return give("TOO_YOUNG", f"{age} days old (floor {t['min_age_days']}); too early to judge")
+    if missing:
+        return give("NEEDS_DATA", f"{', '.join(missing)} missing; not judged (unknown is not zero)",
+                    "add the counts from the sending tool (0 when there were none) and run this again")
     if sent < t["min_sent"]:
         return give("LOW_SAMPLE", f"{sent} sends (floor {t['min_sent']}); judge next window")
 
@@ -331,21 +352,21 @@ def plan_capacity(domains: List[dict], data: dict, t: dict) -> Optional[dict]:
     if target is None and per is None:
         return None
     for key, value in (("daily_target", target), ("per_domain_daily", per)):
-        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        if isinstance(value, bool) or not isinstance(value, int) or not 0 < value <= MAX_COUNT:
             fail_input(f"{key} must be a whole number over 0 (or leave both out)")
 
     # Usable now: active domains that are neither burned nor waiting on an auth fix.
     active = [d for d in domains if d["status"] == "active"]
     burned = [d for d in active if d["verdict"] == "BURNED"]
-    repairable = sum(1 for d in active if d["verdict"] in UNUSABLE_UNTIL_FIXED)
+    repairable = sum(1 for d in domains if d["verdict"] in UNUSABLE_UNTIL_FIXED)  # any status
     usable = sum(1 for d in active if d["verdict"] != "BURNED" and d["verdict"] not in UNUSABLE_UNTIL_FIXED)
     shortfall = max(0, target - usable * per)
     ready = [d for d in domains if d["status"] == "reserve" and d["ready"]]
-    promote = ready[:math.ceil(shortfall / per)] if shortfall else []
+    promote = ready[:ceil_div(shortfall, per)] if shortfall else []
     remaining = max(0, shortfall - len(promote) * per)
     warming = sum(1 for d in domains if d["verdict"] == "WARMING" or
                   (d["verdict"] == "RESERVE" and not d["ready"]))
-    need = math.ceil(remaining / per)
+    need = ceil_div(remaining, per)
     waiting = min(need, warming + repairable)  # domains that will carry sends once warm or fixed
     buy = need - waiting
 
@@ -376,6 +397,11 @@ def plan(data: dict) -> dict:
         fail_input("each domain may appear once")
 
     capacity = plan_capacity(domains, data, t)
+    if capacity is None:
+        for d in domains:
+            if d["verdict"] == "BURNED" and not d["blocklisted"]:
+                d.update(action="cut its volume; add daily_target and per_domain_daily so this plan can check "
+                                "the rest of the fleet covers its sends, then cancel it")
 
     reasons, fixes = [], []
     for d in domains:
@@ -396,6 +422,9 @@ def plan(data: dict) -> dict:
         elif d["verdict"] != "BURNED":
             reasons.append(f"cancel refused: {name} is {d['verdict']}, {d['why']}")
             fixes.append(d["action"] or "keep it and judge it again next week")
+        elif capacity is None and not d["blocklisted"]:
+            reasons.append(f"cancel refused: {name} is burned, but the fleet's capacity was not given")
+            fixes.append("add daily_target and per_domain_daily, so the plan can check the cancel leaves no shortfall")
 
     if capacity and capacity["shortfall"]:
         steps = []
@@ -422,7 +451,7 @@ def format_text(result: dict) -> str:
     cap = result["capacity"]
     if cap:
         lines += ["", f"Capacity: {cap['usable_now']} of {cap['daily_target']} sends a day usable now, "
-                      f"after cancels; {cap['warming']} domain(s) warming, {cap['repairable']} waiting on an auth fix."]
+                      f"after cancels; {cap['warming']} domain(s) warming, {cap['repairable']} waiting on a fix or missing counts."]
     lines.append("")
     if result["ok"]:
         lines.append("ok: no domain needs action")
@@ -435,7 +464,7 @@ def format_text(result: dict) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
+    parser = QuietParser(
         description="Weekly keep / fix / cancel / promote / buy plan for a sending fleet",
         epilog="example: python3 scripts/score_fleet.py --file examples/fleet.json   # exit 1",
     )

@@ -21,7 +21,7 @@ Gives every sending domain one verdict from measured numbers, then says how many
 
 Ask for one export from the sending tool covering the last 30 days, per sending domain: status (active, reserve, warmup), first send date, sends, replies, bounces, and, if the tool splits them, bounces where the recipient does not exist versus bounces where the receiver refused the sender. Add auth from the latest `deliverability` run (`pass`, `fail`, `unknown` or per record), blocklist status, and any seed placement test results for the domain and for a control domain sending the same copy.
 
-Ask for the daily send target and how many sends a day one domain carries in their setup. Never fill in a number the operator did not give; leave it out and the scorer reports what it could not judge.
+Ask for the daily send target and how many sends a day one domain carries in their setup. Never fill in a number the operator did not give; leave it out and the scorer reports what it could not judge. A missing sends, replies or bounces count makes the domain NEEDS_DATA, never a zero. Without the daily target and per-domain number, a burned domain is not cancelled yet (unless it is on a blocklist): the plan cannot check the cancel leaves no shortfall.
 
 Write `gtm/fleet.json` in the shape of [examples/fleet.json](../../../examples/fleet.json). Domains the operator wants to cancel go in `proposed_cancel`.
 
@@ -44,7 +44,7 @@ Show the scorer's table as is, then group the actions:
 - <domain>: <why>
 
 ## Fix, do not cancel
-- <domain> AUTH_FIX / CHECK_AUTH / LIST_PROBLEM / MIXED / COPY_PROBLEM: <action>
+- <domain> AUTH_FIX / CHECK_AUTH / NEEDS_DATA / LIST_PROBLEM / MIXED / COPY_PROBLEM: <action>
 
 ## Test before deciding
 - <domain> PLACEMENT_TEST / BOUNCE_SAMPLE: <action>

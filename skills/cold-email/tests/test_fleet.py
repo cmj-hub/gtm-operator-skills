@@ -247,5 +247,58 @@ class ReviewFixes(unittest.TestCase):
             self.assertNotIn("Traceback", result.stderr)
 
 
+class ReviewRound2(unittest.TestCase):
+    """Codex reviews C and D on PR #45."""
+
+    BURNED_ROW = dict(replies=0, placement_inbox=0.1, control_inbox=0.9)
+
+    def test_no_capacity_means_no_cancel_now(self):
+        data = dict(as_of="2026-12-10", domains=[domain("a.example", **self.BURNED_ROW)],
+                    proposed_cancel=["a.example"])
+        result = fleet.plan(data)
+        row = result["domains"][0]
+        self.assertEqual(row["verdict"], "BURNED")
+        self.assertNotIn("now", row["action"])
+        self.assertIn("daily_target", row["action"])
+        self.assertTrue(any(r.startswith("cancel refused: a.example") for r in result["reasons"]))
+
+    def test_blocklisted_still_cancels_without_capacity(self):
+        data = dict(as_of="2026-12-10", domains=[domain("a.example", blocklisted=True)],
+                    proposed_cancel=["a.example"])
+        result = fleet.plan(data)
+        self.assertIn("now", result["domains"][0]["action"])
+        self.assertFalse(any(r.startswith("cancel refused") for r in result["reasons"]))
+
+    def test_repairable_reserve_and_warmup_count_before_buying(self):
+        for status in ("reserve", "warmup"):
+            data = dict(as_of="2026-12-10", daily_target=40, per_domain_daily=20,
+                        domains=[domain("a.example"),
+                                 domain("r.example", status=status, auth="fail", **IDLE)])
+            cap = fleet.plan(data)["capacity"]
+            self.assertEqual((cap["repairable"], cap["buy"]), (1, 0), status)
+
+    def test_missing_counts_are_not_zero(self):
+        row = domain("a.example", placement_inbox=0.2, control_inbox=0.9)
+        for key in ("replies", "bounces", "sent"):
+            partial = {k: v for k, v in row.items() if k != key}
+            self.assertEqual(verdict(partial), "NEEDS_DATA", key)
+        self.assertNotEqual(verdict(domain("a.example", replies=0, bounces=0)), "NEEDS_DATA")
+
+    def test_big_and_non_finite_numbers_exit_2(self):
+        cases = ['{"daily_target":1' + "0" * 400 + ',"per_domain_daily":20,"domains":[{"domain":"a.example"}]}',
+                 '{"domains":[{"domain":"a.example","sent":1' + "0" * 400 + '}]}',
+                 '{"thresholds":{"bounce_ceiling":NaN},"domains":[{"domain":"a.example"}]}',
+                 '{"domains":[{"domain":"a.example","placement_inbox":Infinity}]}']
+        for stdin in cases:
+            result = run(["--stdin"], stdin=stdin)
+            self.assertEqual(result.returncode, 2, stdin[:60])
+            self.assertNotIn("Traceback", result.stderr)
+
+    def test_bad_arguments_are_not_echoed(self):
+        result = run(["--super-secret-canary"])
+        self.assertEqual(result.returncode, 2)
+        self.assertNotIn("canary", result.stdout + result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

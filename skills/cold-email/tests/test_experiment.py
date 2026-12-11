@@ -181,5 +181,39 @@ class ReviewFixes(unittest.TestCase):
         self.assertNotIn("Traceback", result.stderr)
 
 
+class ReviewRound2(unittest.TestCase):
+    """Codex reviews C and D on PR #45."""
+
+    def test_thin_data_is_inconclusive_not_no_difference(self):
+        empty = dict(baseline={"sent": 300, "positive_replies": 0}, variant={"sent": 300, "positive_replies": 0})
+        self.assertEqual(exp.check(card(**empty))["suggested_call"], "inconclusive")
+        rs = reasons(card(conclusion="no difference", **empty))
+        self.assertTrue(any(r.startswith("too little data") for r in rs))
+        self.assertEqual(reasons(card(conclusion="inconclusive", **empty)), [])
+
+    def test_enough_data_still_supports_no_difference(self):
+        self.assertEqual(exp.check(card(**NOT_SIGNIFICANT))["suggested_call"], "no difference")
+
+    def test_sparse_non_replies_block_a_winner(self):
+        near_all = dict(baseline={"sent": 300, "positive_replies": 296},
+                        variant={"sent": 300, "positive_replies": 300})
+        rs = reasons(card(conclusion="variant wins", **near_all))
+        self.assertTrue(any(r.startswith("arms too uneven") for r in rs))
+
+    def test_big_and_non_finite_numbers_exit_2(self):
+        big = "1" + "0" * 400
+        cases = ['{"baseline":{"sent":%s,"positive_replies":1},"variant":{"sent":%s,"positive_replies":2}}' % (big, big),
+                 '{"min_sent_per_arm":NaN}']
+        for stdin in cases:
+            result = run(["--stdin"], stdin=stdin)
+            self.assertEqual(result.returncode, 2, stdin[:60])
+            self.assertNotIn("Traceback", result.stderr)
+
+    def test_bad_arguments_are_not_echoed(self):
+        result = run(["--super-secret-canary"])
+        self.assertEqual(result.returncode, 2)
+        self.assertNotIn("canary", result.stdout + result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
