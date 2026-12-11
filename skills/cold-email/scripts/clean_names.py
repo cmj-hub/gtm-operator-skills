@@ -84,8 +84,8 @@ ROLE_WORDS = {
     "inc", "llc", "ltd", "limited", "corp", "corporation", "co", "company", "gmbh", "plc",
     "group", "holdings", "solutions", "technologies", "consulting", "services",
 }
-# Single-word vocabulary for the compound-given-name check. Existing standalone
-# name and confirmed-surname handling keeps its narrower ROLE_WORDS rules.
+# Shared vocabulary for standalone and compound given-name checks.
+# Exact confirmed surnames remain exempt in supported surname positions.
 COMPOUND_ROLE_WORDS = ROLE_WORDS | {
     "executive", "assistant", "customer", "service", "talent", "acquisition",
     "recruiting", "operations", "finance", "administrator", "department", "desk",
@@ -336,7 +336,7 @@ def clean_first_name(raw: str, last_name: str = "",
             elif len(part_words) > len(surname_words) and " ".join(part_words[-len(surname_words):]).lower() == last:
                 part_words = part_words[:-len(surname_words)]
         role_parts.extend(re.split(r"[\s,\-]+", " ".join(part_words)))
-    if any(key_of(token) in ROLE_WORDS for token in role_parts):
+    if any(key_of(token) in COMPOUND_ROLE_WORDS for token in role_parts):
         return hold("a role or company in the name field")
     if len(parts) == 2:
         # "Last, First" unless the last_name column says the other way round.
@@ -356,7 +356,7 @@ def clean_first_name(raw: str, last_name: str = "",
     keys = [key_of(t) for t in words]
     if len(words) == 1 and (keys[0] in HONORIFICS or post_key(words[0]) in POSTNOMINALS):
         return hold("only a title, no name")
-    if keys[0] in ROLE_WORDS:
+    if keys[0] in COMPOUND_ROLE_WORDS:
         return hold("a role or company in the name field")
 
     given = words[0].strip(".,")
@@ -373,6 +373,12 @@ def clean_first_name(raw: str, last_name: str = "",
         return hold("starts with a name particle, so the given name is unclear")
     if not all(valid_name_letters(p, "") for p in re.split(r"['’\-]", given)):
         return hold("digits or symbols in the name")
+
+    # Remove only an exact confirmed surname tail before counting given words.
+    # The order and initial checks above still inspect the original first word.
+    if (surname_words and len(words) > len(surname_words)
+            and " ".join(words[-len(surname_words):]).lower() == last):
+        words = words[:-len(surname_words)]
 
     # A separate surname makes a short field of name-shaped words a compound
     # given name. Preserve every word and apply the existing casing checks.
@@ -446,7 +452,7 @@ def strip_legal_suffixes(words: List[str]) -> List[str]:
         if re.search(r"(?:^|\s)[^\W\d_]\.\s*$", text[:match.start()]):
             break  # The suffix is the tail of a larger spaced dotted acronym.
         prefix = text[:match.start()].rstrip(",; .(")
-        if re.sub(r"[^a-z]", "", match.group().lower()) == "co" and re.search(r"(?:^|\s)(?:&|and)$", prefix, re.I):
+        if re.sub(r"[^a-z]", "", match.group().lower()) == "co" and re.search(r"(?:^|\s)(?:&|\+|and)$", prefix, re.I):
             break  # "Smith & Co" is the name, not a suffix
         text = prefix
     return text.rstrip(",;:-").split()
@@ -502,7 +508,9 @@ def clean_company(raw: str, first_name: str = "", last_name: str = "",
     head = TAGLINE_RE.split(text, maxsplit=1)
     if not head[0].strip():
         return hold("empty after removing the tagline")
-    words = head[0].split()
+    # Normalize connector spacing only when it introduces the protected Co name.
+    company_head = re.sub(r"\s*([&+])\s*(?=Co\b)", r" \1 ", head[0], flags=re.I)
+    words = company_head.split()
     stripped_words = strip_legal_suffixes(words)
     had_legal_suffix = (stripped_words != words and
                         bool(LEGAL_SUFFIX_RE.search(" ".join(words))))
@@ -548,6 +556,9 @@ def clean_company(raw: str, first_name: str = "", last_name: str = "",
     name = " ".join(words).strip()
     if not name:
         return hold("empty after removing the legal suffix or punctuation")
+    if (unicodedata.category(name[-1])[0] in {"P", "S"}
+            or name.split()[-1].lower() in {"and", "or"}):
+        return hold("ends in a connector or punctuation")
     if name.lower() in COMPANY_PLACEHOLDERS:
         return hold("placeholder, not a company name")
     if looks_like_domain(name):

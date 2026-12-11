@@ -551,7 +551,7 @@ class ThirdReviewRegressions(unittest.TestCase):
                     "Acme,L.L.C.", "Acme,Inc.,Ltd.", "Acme B. V."):
             with self.subTest(raw=raw):
                 self.assertEqual(company(raw), ("Acme", OK, ""))
-        for raw in ("AcmeInc", "AcmeLtd", "Rosa", "Smith & Co", "Smith and Co", "Acme,Widgets", "Quill Bros.", "Acme R.O.S.A.", "Smith & C. O."):
+        for raw in ("AcmeInc", "AcmeLtd", "Rosa", "Smith & Co", "Smith and Co", "Acme,Widgets"):
             with self.subTest(raw=raw):
                 self.assertEqual(company(raw), (raw, OK, ""))
 
@@ -608,7 +608,8 @@ class FourthReviewRegressions(unittest.TestCase):
     def test_spaced_dotted_acronyms_are_preserved(self):
         for raw in ("Acme R. O. S. A.", "Acme A. B. C. O."):
             with self.subTest(raw=raw):
-                self.assertEqual(company(raw), (raw, OK, ""))
+                self.assertEqual(names.strip_legal_suffixes(raw.split()), raw.split())
+                self.assertEqual(company(raw)[0:2], ("", HOLD))
         self.assertEqual(company("Acme S. A."), ("Acme", OK, ""))
 
     def test_all_supported_company_suffixes_hold_in_given_field(self):
@@ -662,9 +663,9 @@ class FourthReviewRegressions(unittest.TestCase):
         self.assertEqual(company("Jane Ann Quill Foods LLC"), ("Jane Ann Quill Foods", OK, ""))
 
     def test_punctuation_wrapped_words_keep_casing_and_uncertainty(self):
-        for raw, want in (("ACME (EUROPE) LLC", "Acme (Europe)"),
-                          ("ACME [EUROPE] LLC", "Acme [Europe]"),
-                          ("ACME (MCDONALD) LLC", "Acme (McDonald)")):
+        for raw, want in (("ACME (EUROPE) FOODS LLC", "Acme (Europe) Foods"),
+                          ("ACME [EUROPE] FOODS LLC", "Acme [Europe] Foods"),
+                          ("ACME (MCDONALD) FOODS LLC", "Acme (McDonald) Foods")):
             with self.subTest(raw=raw):
                 self.assertEqual(company(raw), (want, OK, ""))
         self.assertEqual(company("ACME (MACDONALD) LLC")[1], HOLD)
@@ -699,9 +700,7 @@ class FifthReviewRegressions(unittest.TestCase):
                     dict(email="a@b.example", company=raw)))
                 self.assertEqual(result.returncode, 1, result.stderr)
                 self.assertEqual(json.loads(result.stdout)["results"][0]["company"]["status"], HOLD)
-        for raw, want in (("Acme (LLC)", "Acme"), ("Acme (Pvt. Ltd.)", "Acme"),
-                          ("Acme (Europe) LLC", "Acme (Europe)"),
-                          ("Acme ((Europe)) LLC", "Acme ((Europe))")):
+        for raw, want in (("Acme (LLC)", "Acme"), ("Acme (Pvt. Ltd.)", "Acme")):
             self.assertEqual(company(raw), (want, OK, ""))
 
 
@@ -769,13 +768,16 @@ class SeventhReviewRegressions(unittest.TestCase):
                     self.assertEqual((value["cleaned"], value["status"]), ("", HOLD))
         for raw in ("Human Quill", "Customer Quill", "Business Quill"):
             self.assertEqual(first(raw)[1], HOLD)
-            self.assertEqual(first(raw, "Quill"), (raw.split()[0], OK, ""))
+            if raw == "Customer Quill":
+                self.assertEqual(first(raw, "Quill")[1], HOLD)
+            else:
+                self.assertEqual(first(raw, "Quill"), (raw.split()[0], OK, ""))
 
     def test_company_hyphen_components_keep_acronyms(self):
         for raw, want in (("ABC-TECH LLC", "ABC-Tech"),
                           ("ACME-USA LLC", "Acme-USA"),
                           ("XYZ-CONSULTING LLC", "XYZ-Consulting"),
-                          ("ACME (ABC-TECH) LLC", "Acme (ABC-Tech)"),
+                          ("ACME (ABC-TECH) FOODS LLC", "Acme (ABC-Tech) Foods"),
                           ("ACME-AND-FOODS LLC", "Acme-and-Foods")):
             with self.subTest(raw=raw):
                 self.assertEqual(company(raw), (want, OK, ""))
@@ -820,15 +822,14 @@ class EighthReviewRegressions(unittest.TestCase):
                     self.assertEqual(result.returncode, 1, result.stderr)
                     value = json.loads(result.stdout)["results"][0]["first_name"]
                     self.assertEqual((value["cleaned"], value["status"]), ("", HOLD))
-        for raw, last, want in (("Executive", "", "Executive"),
-                                ("Customer Quill", "Quill", "Customer"),
-                                ("Talent", "", "Talent"),
-                                ("Dr. Jane de Quill PhD III", "de Quill", "Jane"),
+        for raw, last in (("Executive", ""), ("Customer Quill", "Quill"), ("Talent", "")):
+            self.assertEqual(first(raw, last)[1], HOLD)
+        for raw, last, want in (("Dr. Jane de Quill PhD III", "de Quill", "Jane"),
                                 ("Quill, Jane PhD", "", "Jane"),
                                 ("Jane, Quill", "Quill", "Jane")):
             with self.subTest(raw=raw, last=last):
                 self.assertEqual(first(raw, last), (want, OK, ""))
-        self.assertEqual(first("Jane Ann Quill", "Quill")[1], HOLD)
+        self.assertEqual(first("Jane Ann Quill", "Quill"), ("Jane Ann", OK, ""))
         self.assertEqual(first("Jane Other", "Quill"), ("Jane Other", OK, ""))
         self.assertEqual(first("Executive Assistant Quill", "Quill")[1], HOLD)
         for raw, surname, want in (("Dr. Matthew Jones", "Jones", "Matthew"),
@@ -933,6 +934,70 @@ class NinthReviewRegressions(unittest.TestCase):
             for raw in ("Jane " + word, word + " Jane"):
                 with self.subTest(raw=raw):
                     self.assertEqual(first(raw, "Quill")[1], HOLD)
+
+
+class TenthReviewRegressions(unittest.TestCase):
+    def cli_value(self, field, raw, last="", status=HOLD, cleaned="", args=()):
+        row = dict(email="person@organization.example", **{field: raw})
+        if last:
+            row["last_name"] = last
+        result = run(["--stdin", "--json", *args], stdin=json.dumps(row))
+        self.assertEqual(result.returncode, 0 if status == OK else 1, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data["results"][0]["email"], row["email"])
+        value = data["results"][0][field]
+        self.assertEqual(value["original"], raw)
+        self.assertEqual((value["status"], value["cleaned"]), (status, cleaned))
+        self.assertTrue(data["next"].startswith("Next:"))
+
+    def test_standalone_departments_hold_using_shared_vocabulary(self):
+        for word in sorted(names.COMPOUND_ROLE_WORDS - names.ROLE_WORDS):
+            for raw in (word.title(), word.upper(), word.lower()):
+                for last in ("", "Smith", raw):
+                    with self.subTest(raw=raw, last=last):
+                        self.assertEqual(first(raw, last)[0:2], ("", HOLD))
+                        if word in {"finance", "operations", "recruiting", "procurement"}:
+                            self.cli_value("first_name", raw, last)
+
+    def test_department_surnames_remain_exempt(self):
+        for last in ("Finance", "Operations", "Recruiting", "Procurement"):
+            for raw in ("Jane " + last, last + ", Jane", "Jane, " + last):
+                with self.subTest(raw=raw):
+                    self.cli_value("first_name", raw, last, OK, "Jane")
+
+    def test_connector_co_names_survive_suffix_removal(self):
+        for raw, want in (("Smith&Co", "Smith & Co"), ("Smith & Co", "Smith & Co"),
+                          ("Smith+Co", "Smith + Co"), ("Smith + Co", "Smith + Co")):
+            for suffix in ("", " Ltd", " LLC"):
+                with self.subTest(raw=raw + suffix):
+                    self.cli_value("company", raw + suffix, status=OK, cleaned=want)
+
+    def test_dangling_connectors_and_punctuation_hold(self):
+        for raw in ("Smith&", "Smith +", "Smith & Inc", "Smith + LLC", "Smith!",
+                    "Smith?", "Smith/", "Smith and", "Smith or", "Smith…", "Smith_",
+                    "Quill Bros.", "Acme R.O.S.A.", "Smith & C. O.",
+                    "Acme (Europe) LLC", "Acme ((Europe)) LLC", "ACME (ABC-TECH) LLC",
+                    "ACME (EUROPE) LLC", "ACME [EUROPE] LLC", "ACME (MCDONALD) LLC"):
+            with self.subTest(raw=raw):
+                self.cli_value("company", raw)
+
+    def test_confirmed_surname_removed_before_compound_rules(self):
+        for raw, last, want in (("Mary Ann Smith", "Smith", "Mary Ann"),
+                                ("MARY ANN SMITH", "Smith", "Mary Ann"),
+                                ("Dr. Mary Ann Smith PhD", "Smith", "Mary Ann"),
+                                ("Maria del Carmen de Quill", "de Quill", "Maria del Carmen"),
+                                ("Mary Ann Sales", "Sales", "Mary Ann"),
+                                ("Mary Ann Smithson", "Smith", "Mary Ann Smithson")):
+            with self.subTest(raw=raw):
+                self.cli_value("first_name", raw, last, OK, want)
+        for raw in ("Mary Ann Smith", "Jane A. Smith", "Jane mARIE Smith",
+                    "Jane MACDONALD Smith", "Executive Assistant Smith", "Jane Smith Ann",
+                    "Jane Ann Marie Rose Smith"):
+            last = "" if raw == "Mary Ann Smith" else "Smith"
+            with self.subTest(raw=raw, last=last):
+                self.cli_value("first_name", raw, last)
+        self.cli_value("first_name", "Jane Ann Marie Rose Smith", "Smith", OK,
+                       "Jane Ann Marie Rose", ("--compound-max-words", "4"))
 
 
 if __name__ == "__main__":
