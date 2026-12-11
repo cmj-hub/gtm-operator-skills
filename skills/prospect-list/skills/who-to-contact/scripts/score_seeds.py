@@ -244,7 +244,7 @@ def percent(share: float) -> str:
 def valid_url(value: str) -> bool:
     try:
         parts = urlsplit(value)
-        host = (parts.hostname or "").rstrip(".")
+        host = ascii_host((parts.hostname or "").rstrip(".").translate(UNICODE_DOTS))
     except ValueError:
         return False
     return parts.scheme in ("http", "https") and valid_domain(host)
@@ -455,14 +455,18 @@ def check_lanes(data: dict, holdout: list[str], names: dict, shared: Boundaries,
             lane_companies.add(host)
             hosts.append(host)
         new = [h for h in hosts if not earlier.find(h)]
-        if not hosts:
-            found.add("lanes", f"{label} found no companies, so it shows nothing",
-                      "list the companies it returned in found, or run a lane that returns some")
         for host in hosts:
             earlier.add(host)
         lanes.append({"name": name, "found": hosts, "rows": len(hosts), "new_rows": len(new)})
-    if len(lanes) < floor:
-        found.add("lanes", f"only {len(lanes)} lanes (the floor is {floor}, a default)", f"run {floor} lanes that search in different ways")
+    # an empty lane is honest history, but it shows nothing: it does not count toward the floor,
+    # and an empty last lane cannot show the sweep is dry
+    if lanes and not lanes[-1]["rows"]:
+        found.add("lanes", f"lane {lanes[-1]['name'] or '(unnamed)'} found no companies, so it cannot show the sweep is dry",
+                  "list the companies it returned in found, or end with a lane that returns some")
+    productive = sum(1 for lane in lanes if lane["rows"])
+    if productive < floor:
+        found.add("lanes", f"only {productive} lanes found companies (the floor is {floor}, a default)",
+                  f"run {floor} lanes that search in different ways and return companies")
     return lanes
 
 

@@ -54,7 +54,7 @@ Turn the fingerprint into several lanes. A lane is one way of searching, differe
 
 Before the first lane, write the lane plan: which lanes you will run and which part of the market each one covers. Run every planned lane. A narrow lane can come back dry while a planned lane would still add many companies, so the dry check means something only after the plan has run.
 
-For each lane write down: its name, what was searched (`searched`), which inputs were used (`inputs`), and every company it returned, by domain (`found`). The scorer counts the rows and the new rows (companies no earlier lane found) from `found`, in lane order. Never type the counts. Three lanes is the default floor. Keep adding lanes until the last one comes back dry.
+For each lane write down: its name, what was searched (`searched`), which inputs were used (`inputs`), and every company it returned, by domain (`found`). The scorer counts the rows and the new rows (companies no earlier lane found) from `found`, in lane order. Never type the counts. Record a lane that returned nothing with an empty `found`: it is kept as history but does not count toward the floor, and the last lane must return companies. Three lanes that return companies is the default floor. Keep adding lanes until the last one comes back dry.
 
 Never put a holdout seed in a lane's search, not even inside a phrase like "companies like X".
 

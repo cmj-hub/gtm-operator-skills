@@ -562,10 +562,31 @@ class Lanes(unittest.TestCase):
         d["min_lanes"] = 2
         self.assertFalse(has(d, "only 2 lanes"))
 
-    def test_lane_that_found_nothing_proves_nothing(self):
+    def test_last_lane_that_found_nothing_cannot_show_dry(self):
         d = good()
         d["lanes"][2]["found"] = []
         self.assertTrue(has(d, "lane lane-jobs found no companies"))
+
+    def test_empty_earlier_lane_is_allowed_but_not_counted(self):
+        d = good()
+        empty = {"name": "lane-niche", "searched": "a narrow directory query",
+                 "inputs": ["niche billing keyword"], "found": []}
+        d["lanes"].insert(0, empty)
+        p = result(d)
+        self.assertTrue(p["ok"], p["reasons"])
+        d["lanes"] = [empty, *d["lanes"][2:]]  # one empty lane and two that found companies
+        d["lanes"][1]["found"] = sorted(set(d["lanes"][1]["found"]) | set(good()["lanes"][0]["found"]))
+        self.assertTrue(has(d, "only 2 lanes found companies"))
+
+    def test_unicode_evidence_url_is_a_web_address(self):
+        d = good()
+        d["lanes"][0]["found"].append("b\u00fccher.de")
+        d["candidates"].append({"domain": "b\u00fccher.de", "fit": "yes",
+                                "evidence": {"url": "https://b\u00fccher.de/about",
+                                             "quote": "We serve small software teams"}})
+        p = result(d)
+        self.assertTrue(p["ok"], p["reasons"])
+        self.assertEqual(p["kept"], 9)
 
     def test_typed_counts_are_ignored(self):
         d = good()
