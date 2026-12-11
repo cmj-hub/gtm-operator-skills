@@ -59,8 +59,12 @@ HONORIFICS = {"mr", "mrs", "ms", "miss", "mx", "dr", "prof", "professor", "sir",
               "rev", "fr", "hon"}
 # Trailing only. "MD" is also Muhammad's short form, so it is never stripped from the front.
 POSTNOMINALS = {"jr", "sr", "ii", "iii", "iv", "phd", "md", "mba", "cpa", "esq", "dds",
-                "dvm", "rn", "pmp", "cfa", "pe", "msc", "bsc", "mph",
-                "ph.d", "m.d", "m.b.a", "c.p.a", "d.d.s"}
+                "dvm", "rn", "pmp", "cfa", "pe", "msc", "bsc", "mph"}
+# Ordinals can identify a fund or company when business context is present.
+# Keep this exception separate from credentials and personal Jr/Sr suffixes.
+COMPANY_ORDINALS = {"ii", "iii", "iv"}
+COMMERCIAL_WORDS = {"capital", "fund", "funds", "group", "holdings", "solutions",
+                    "technologies", "consulting", "services", "foods", "company"}
 PARTICLES = {"de", "del", "della", "di", "da", "van", "von", "der", "den", "la", "le", "du",
              "dos", "das", "bin", "ibn", "al", "el", "st"}
 SMALL_WORDS = {"a", "an", "and", "at", "by", "de", "der", "for", "in", "la", "le", "of", "on",
@@ -225,8 +229,12 @@ def is_single_case(token: str) -> bool:
 
 
 def post_key(token: str) -> str:
-    """Lower-case a possible post-nominal. Dots stay inside it, so J.R. is not Jr."""
-    return token.lower().strip(".,")
+    """Normalize credential dots, keeping personal suffixes distinct from initials."""
+    key = token.lower().strip(".,")
+    undotted = key.replace(".", "")
+    if undotted in POSTNOMINALS - COMPANY_ORDINALS - {"jr", "sr"}:
+        return undotted
+    return key
 
 
 def is_postnominal_part(part: str) -> bool:
@@ -439,14 +447,27 @@ def clean_company(raw: str, first_name: str = "", last_name: str = "",
     if not head[0].strip():
         return hold("empty after removing the tagline")
     words = head[0].split()
+    stripped_words = strip_legal_suffixes(words)
+    had_legal_suffix = (stripped_words != words and
+                        bool(LEGAL_SUFFIX_RE.search(" ".join(words))))
+    business_context = (had_legal_suffix or
+                        any(key_of(t) in COMMERCIAL_WORDS for t in stripped_words))
+
+    def personal_credential(tokens: List[str]) -> bool:
+        if not 1 < len(tokens) <= 4:
+            return False
+        tail = post_key(tokens[-1])
+        return (tail in POSTNOMINALS and
+                not (tail in COMPANY_ORDINALS and business_context))
+
     keys = [key_of(t) for t in words]
     if len(words) > 1 and keys[0] in HONORIFICS:
         return hold("looks like a person's name (title)")
-    if 1 < len(words) <= 4 and post_key(words[-1]) in POSTNOMINALS:
+    if personal_credential(words):
         return hold("looks like a person's name (credential)")
 
     before_suffixes = " ".join(words)
-    words = strip_legal_suffixes(words)
+    words = stripped_words
     # Suffix matching can consume a closing parenthesis whose opener remains
     # in the brand text. Never approve that broken merge field.
     depth = 0
@@ -462,7 +483,7 @@ def clean_company(raw: str, first_name: str = "", last_name: str = "",
     keys = [key_of(t) for t in words]
     if len(words) > 1 and keys[0] in HONORIFICS:
         return hold("looks like a person's name (title)")
-    if 1 < len(words) <= 4 and post_key(words[-1]) in POSTNOMINALS:
+    if personal_credential(words):
         return hold("looks like a person's name (credential)")
     if not words:
         return hold("empty after removing the legal suffix")

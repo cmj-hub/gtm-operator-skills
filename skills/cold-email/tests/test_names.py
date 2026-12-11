@@ -703,5 +703,53 @@ class FifthReviewRegressions(unittest.TestCase):
             self.assertEqual(company(raw), (want, OK, ""))
 
 
+class SixthReviewRegressions(unittest.TestCase):
+    def test_dotted_supported_credentials_match_undotted_forms(self):
+        credentials = ("Ph.D.", "M.D.", "M.B.A.", "C.P.A.", "E.S.Q.", "D.D.S.",
+                       "D.V.M.", "R.N.", "P.M.P.", "C.F.A.", "P.E.", "M.Sc.",
+                       "B.Sc.", "M.P.H.", "P.H.D.", "M.S.C.", "B.S.C.")
+        for credential in credentials:
+            raw = "Jane Quill, " + credential
+            with self.subTest(credential=credential):
+                self.assertEqual(first(raw), ("Jane", OK, ""))
+                self.assertEqual(company(raw, "Alex", "Lane")[1], HOLD)
+                self.assertEqual(company(raw + " LLC", "Alex", "Lane")[1], HOLD)
+                for field, want_status, want_cleaned, exit_code in (
+                        ("first_name", OK, "Jane", 0), ("company", HOLD, "", 1)):
+                    row = dict(email="a@b.example", **{field: raw})
+                    if field == "company":
+                        row.update(first_name="Alex", last_name="Lane")
+                    result = run(["--stdin", "--json"], stdin=json.dumps(row))
+                    self.assertEqual(result.returncode, exit_code, result.stderr)
+                    cleaned = json.loads(result.stdout)["results"][0][field]
+                    self.assertEqual(cleaned["status"], want_status)
+                    self.assertEqual(cleaned["cleaned"], want_cleaned)
+        self.assertEqual(first("Jane Quill, Jr."), ("Jane", OK, ""))
+        for raw in ("J.R.", "Jane Quill, J.R.", "Jane Quill, S.R."):
+            with self.subTest(raw=raw):
+                self.assertEqual(first(raw)[1], HOLD)
+
+    def test_company_ordinals_with_business_evidence(self):
+        for ordinal in ("II", "III", "IV"):
+            for raw, want in (("Acme Capital " + ordinal, "Acme Capital " + ordinal),
+                              ("Acme Capital " + ordinal + " LLC", "Acme Capital " + ordinal),
+                              ("Acme " + ordinal + " LLC", "Acme " + ordinal),
+                              ("Acme " + ordinal + ",L.L.C.", "Acme " + ordinal),
+                              ("ACME CAPITAL " + ordinal, "Acme Capital " + ordinal)):
+                with self.subTest(raw=raw):
+                    self.assertEqual(company(raw, "Alex", "Lane"), (want, OK, ""))
+        for raw in ("Jane Quill II", "Jane Quill III", "Jane Quill II,", "Jane Quill II;",
+                    "Jane Quill PhD LLC",
+                    "Jane Quill M.Sc. LLC", "Acme Capital M.Sc."):
+            with self.subTest(raw=raw):
+                self.assertEqual(company(raw, "Alex", "Lane")[1], HOLD)
+        self.assertEqual(company("Jane Quill II LLC", "Jane", "Quill")[1], HOLD)
+
+    def test_leading_honorific_companies_stay_on_hold(self):
+        for raw in ("Dr Pepper", "Dr. Martens"):
+            with self.subTest(raw=raw):
+                self.assertEqual(company(raw)[1], HOLD)
+
+
 if __name__ == "__main__":
     unittest.main()
