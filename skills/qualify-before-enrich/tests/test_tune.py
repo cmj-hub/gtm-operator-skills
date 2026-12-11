@@ -130,6 +130,47 @@ class Question(unittest.TestCase):
                 result = score(draft(question=dict(QUESTION, text=text)))
                 self.assertEqual(result.returncode, 0, result.stdout)
 
+    def test_numeric_grouping_commas_preserve_one_condition(self):
+        for number in ("1000", "1,000", "1,000,000"):
+            with self.subTest(number=number):
+                text = f"Does this company have more than {number} employees?"
+                self.assertEqual(score(draft(question=dict(QUESTION, text=text))).returncode, 0)
+        self.assert_question_refused(
+            "Does this company have more than 1,000 employees, sell software?",
+            "asks about two things")
+
+    def test_shared_category_head_without_a_phrase_whitelist(self):
+        for verb, category in (("provide", "health and safety services"),
+                               ("sell", "food and beverage software"),
+                               ("offer", "travel and tourism products")):
+            with self.subTest(category=category):
+                text = f"Does this company {verb} {category}?"
+                self.assertEqual(score(draft(question=dict(QUESTION, text=text))).returncode, 0)
+                for suffix in (" and employ people?", " while employing people?",
+                               " but also sell hardware?"):
+                    self.assert_question_refused(text[:-1] + suffix, "asks about two things")
+        self.assert_question_refused(
+            "Does this company hold deposits and sell software?", "asks about two things")
+
+    def test_explicit_coordinators_add_a_condition(self):
+        for text in (
+            "Is this company a bank but also a software vendor?",
+            "Does this company sell software while employing more than 100 people?",
+            "Is this company a bank yet also a software vendor?",
+            "Is this company a bank as well as a software vendor?",
+        ):
+            with self.subTest(text=text):
+                self.assert_question_refused(text, "asks about two things")
+
+    def test_category_relative_clause_adds_a_condition(self):
+        for text in (
+            "Is this company a bank that employs more than 100 people?",
+            "Is this company a bank which employs more than 100 people?",
+        ):
+            with self.subTest(text=text):
+                self.assert_question_refused(text, "asks about two things")
+        self.assertEqual(score(draft(question=dict(QUESTION, text="Is this company a bank?"))).returncode, 0)
+
     def test_conjunction_inside_location_name_passes(self):
         text = "Is this company headquartered in Trinidad and Tobago?"
         self.assertEqual(score(draft(question=dict(QUESTION, text=text))).returncode, 0)
@@ -513,6 +554,8 @@ class BadInput(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertNotIn(CANARY, result.stdout + result.stderr)
         self.assertNotIn("Traceback", result.stdout + result.stderr)
+        self.assertTrue(result.stderr.strip().splitlines()[-1].startswith("Next:"))
+        self.assertEqual(result.stdout, "")
 
     def test_url_domains_cannot_hide_duplicates_or_reuse(self):
         reused = draft(rounds=[rnd("a"), rnd("a")])
@@ -550,6 +593,10 @@ class BadInput(unittest.TestCase):
             with self.subTest(value=value):
                 self.assert_bad(score(draft(min_per_label=value)))
 
+    def test_json_bad_input_still_has_sanitized_next_on_stderr(self):
+        self.assert_bad(run(["--stdin", "--json"], stdin=f"{{ {CANARY}"))
+        self.assert_bad(score(draft(min_rows=CANARY), "--json"))
+
     def test_missing_file(self):
         self.assert_bad(run(["--file", f"/nonexistent/{CANARY}.json"]))
 
@@ -570,6 +617,8 @@ class BadInput(unittest.TestCase):
                                 capture_output=True, timeout=10)
         self.assertEqual(result.returncode, 2)
         self.assertNotIn(CANARY.encode(), result.stdout + result.stderr)
+        self.assertNotIn(b"Traceback", result.stdout + result.stderr)
+        self.assertTrue(result.stderr.strip().splitlines()[-1].startswith(b"Next:"))
 
     def test_wrong_types_never_echo_the_value(self):
         bad = [

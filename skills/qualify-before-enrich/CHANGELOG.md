@@ -3,6 +3,10 @@
 ## Unreleased: tune mode
 
 ### Fixed
+- Preserve numeric commas such as `1,000` as part of one condition.
+- Refuse explicit coordinators and category-relative clauses that add a condition.
+- Accept bounded shared service and product categories without a compound-name whitelist; document the syntax gate's limits.
+- End every sanitized bad-input diagnostic with `Next:`, including argument, file, decoding and validation failures.
 - Refuse question clauses after periods or colons and symbolic coordination with `&`, while preserving punctuation inside names.
 - Require articles on each noun-exclusion alternative so predicate adjectives remain visible; accept terminal "or not" for a single binary condition.
 - Refuse indirect description requests addressed to arbitrary people.
