@@ -563,6 +563,8 @@ def check_candidates(data: dict, lanes: list[dict], seeds: Companies, exclude: C
 def evaluate(data: dict) -> dict:
     found = Findings()
     declared: set = set()
+    shared_set = {norm(s) for s in list_of(data, "shared_hosts", str) if norm(s)}
+    plain_rule = Boundaries(shared_set, set())
     for index, item in enumerate(list_of(data, "company_domains", str), start=1):
         host = norm(item)
         if not host or not valid_domain(host):
@@ -572,8 +574,14 @@ def evaluate(data: dict) -> dict:
             found.add("domains", f"company_domains entry number {index} sits under another entry",
                       "list each company's own domain once; a subdomain belongs to its company")
             continue
+        # a declaration only settles a boundary the scorer cannot read; it never splits a subdomain off its company
+        plain_key = plain_rule.key(host)
+        if host not in plain_rule.ambiguous and plain_key != host:
+            found.add("domains", f"company_domains entry number {index} is already part of {plain_key}",
+                      "remove it; to treat a platform's subdomains as separate companies, list the platform in shared_hosts")
+            continue
         declared.add(host)
-    shared = Boundaries({norm(s) for s in list_of(data, "shared_hosts", str) if norm(s)}, declared)
+    shared = Boundaries(shared_set, declared)
     exclude = Companies(shared)
     for index, item in enumerate(list_of(data, "exclude", str), start=1):
         host = norm(item)

@@ -354,6 +354,20 @@ class Holdout(unittest.TestCase):
         self.assertFalse(has(d, "duplicate company"))
         self.assertTrue(has(d, "cannot tell which company"))
 
+    def test_declaration_cannot_split_a_company_from_its_parent(self):
+        d = good()
+        d["company_domains"] = ["app.holdout-one.example"]
+        d["seeds"][-2]["name"] = "Northwind Ledger"
+        d["lanes"][0]["inputs"].append("https://app.holdout-one.example/about")
+        self.assertTrue(has(d, "company_domains entry number 1 is already part of holdout-one.example"))
+        self.assertTrue(has(d, "held-out seed holdout-one.example is in the search"))
+
+        d = good()
+        d["company_domains"] = ["app.existing-customer.example"]
+        d["lanes"][0]["found"].append("app.existing-customer.example")
+        d["candidates"].append(yes("app.existing-customer.example"))
+        self.assertTrue(has(d, "company_domains entry number 1 is already part of existing-customer.example"))
+
     def test_overlapping_company_domains_refused(self):
         d = good()
         d["company_domains"] = ["holdout-one.example", "app.holdout-one.example"]
