@@ -53,7 +53,7 @@ from typing import Dict, List, Optional, Tuple
 
 MAX_INPUT_BYTES = 20_000_000
 DEFAULT_ACRONYM_MAX = 3
-DEFAULT_COMPOUND_MAX_WORDS = 3
+DEFAULT_COMPOUND_MAX_WORDS = 2  # given words, not counting particles such as "del"
 OK, HOLD = "ok", "hold"
 
 HONORIFICS = {"mr", "mrs", "ms", "miss", "mx", "dr", "prof", "professor", "sir", "madam",
@@ -382,7 +382,8 @@ def clean_first_name(raw: str, last_name: str = "",
 
     # A separate surname makes a short field of name-shaped words a compound
     # given name. Preserve every word and apply the existing casing checks.
-    if (last and 2 <= len(words) <= compound_max_words
+    if (last and len(words) >= 2
+            and sum(word.lower() not in COMPOUND_PARTICLES for word in words) <= compound_max_words
             and all(word.lower() != last for word in words)
             and " ".join(words[1:]).lower() != last):
         if any(key_of(part) in COMPOUND_ROLE_WORDS
@@ -462,6 +463,8 @@ def is_acronym(token: str, acronym_max: int) -> bool:
     if any(c.isdigit() or c == "&" for c in token):
         return True
     letters = "".join(c for c in unicodedata.normalize("NFC", token) if c.isalpha())
+    if letters.lower() in {"co", "bros"}:
+        return False  # "Smith & Co", "Quill Bros" are words, not acronyms
     if not letters:
         return True
     if len(letters) <= acronym_max and letters.lower() not in SMALL_WORDS:
@@ -554,6 +557,9 @@ def clean_company(raw: str, first_name: str = "", last_name: str = "",
     if " ".join(words) != before_suffixes and all(key_of(t) in SMALL_WORDS for t in words):
         return hold("only function words after removing the legal suffix")
     name = " ".join(words).strip()
+    if re.search(r"(?:^|\s)(?:co|bros)\.$", name, re.I):
+        name = name[:-1]  # "Smith & Co." and "Quill Bros." end in an abbreviation, not stray punctuation
+        words = name.split()
     if not name:
         return hold("empty after removing the legal suffix or punctuation")
     if (unicodedata.category(name[-1])[0] in {"P", "S"}
@@ -708,7 +714,7 @@ def run_main() -> int:
     parser.add_argument("--acronym-max", default=str(DEFAULT_ACRONYM_MAX), metavar="N",
                         help=f"Keep acronyms up to N Unicode letters, or 2*N ASCII consonants (default N={DEFAULT_ACRONYM_MAX})")
     parser.add_argument("--compound-max-words", default=str(DEFAULT_COMPOUND_MAX_WORDS), metavar="N",
-                        help=f"Maximum compound given-name words with a separate surname (default {DEFAULT_COMPOUND_MAX_WORDS})")
+                        help=f"Maximum compound given-name words, not counting particles, with a separate surname (default {DEFAULT_COMPOUND_MAX_WORDS})")
     parser.add_argument("--write", action="store_true", help="Write <input>.names.jsonl with the cleaned values")
     args = parser.parse_args()
 

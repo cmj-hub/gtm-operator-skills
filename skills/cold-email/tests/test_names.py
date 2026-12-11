@@ -975,23 +975,36 @@ class TenthReviewRegressions(unittest.TestCase):
     def test_dangling_connectors_and_punctuation_hold(self):
         for raw in ("Smith&", "Smith +", "Smith & Inc", "Smith + LLC", "Smith!",
                     "Smith?", "Smith/", "Smith and", "Smith or", "Smith…", "Smith_",
-                    "Quill Bros.", "Acme R.O.S.A.", "Smith & C. O.",
+                    "Acme R.O.S.A.", "Smith & C. O.",
                     "Acme (Europe) LLC", "Acme ((Europe)) LLC", "ACME (ABC-TECH) LLC",
                     "ACME (EUROPE) LLC", "ACME [EUROPE] LLC", "ACME (MCDONALD) LLC"):
             with self.subTest(raw=raw):
                 self.cli_value("company", raw)
+
+    def test_common_company_abbreviations_clean(self):
+        for raw, want in (("SMITH & CO", "Smith & Co"), ("SMITH & CO LLC", "Smith & Co"),
+                          ("Smith & Co.", "Smith & Co"), ("Quill Bros.", "Quill Bros"),
+                          ("QUILL BROS.", "Quill Bros"), ("Quill Bros", "Quill Bros")):
+            with self.subTest(raw=raw):
+                self.cli_value("company", raw, status=OK, cleaned=want)
+
+    def test_three_given_words_need_a_particle_or_a_higher_limit(self):
+        self.cli_value("first_name", "Mary Ann Smithson", "Smith")
+        self.cli_value("first_name", "Maria del Carmen", "Quill", OK, "Maria del Carmen")
+        self.cli_value("first_name", "Anna Maria Luisa", "Rossi", OK, "Anna Maria Luisa",
+                       ("--compound-max-words", "3"))
 
     def test_confirmed_surname_removed_before_compound_rules(self):
         for raw, last, want in (("Mary Ann Smith", "Smith", "Mary Ann"),
                                 ("MARY ANN SMITH", "Smith", "Mary Ann"),
                                 ("Dr. Mary Ann Smith PhD", "Smith", "Mary Ann"),
                                 ("Maria del Carmen de Quill", "de Quill", "Maria del Carmen"),
-                                ("Mary Ann Sales", "Sales", "Mary Ann"),
-                                ("Mary Ann Smithson", "Smith", "Mary Ann Smithson")):
+                                ("Mary Ann Sales", "Sales", "Mary Ann")):
             with self.subTest(raw=raw):
                 self.cli_value("first_name", raw, last, OK, want)
         for raw in ("Mary Ann Smith", "Jane A. Smith", "Jane mARIE Smith",
                     "Jane MACDONALD Smith", "Executive Assistant Smith", "Jane Smith Ann",
+                    "Mary Ann Smithson",
                     "Jane Ann Marie Rose Smith"):
             last = "" if raw == "Mary Ann Smith" else "Smith"
             with self.subTest(raw=raw, last=last):

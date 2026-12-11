@@ -3,10 +3,11 @@
 ## Unreleased: name cleaning
 
 ### Fixed
+- "Smith & Co", "Smith & Co." and "Quill Bros." clean to "Smith & Co" and "Quill Bros"; other company values that end in a connector or punctuation hold.
 - Standalone role and department labels use the existing compound vocabulary and hold with or without a surname; confirmed surname exemptions remain.
 - Attached and spaced ampersand or plus connectors before Co stay with Co after legal suffix removal. Cleaned companies ending in a connector or punctuation hold for review, including terminal periods and brackets.
 - Exact confirmed surname tails are removed before compound given-name checks, so Mary Ann Smith with surname Smith becomes Mary Ann; role, initial, casing and configured word-limit checks still apply.
-- Compound given names with a separate surname stay whole, with interior lowercase particles and existing casing checks. The maximum defaults to three words and is settable. Role and department words still hold compounds; names without a surname keep the prior structural checks.
+- Compound given names with a separate surname stay whole, with interior lowercase particles and existing casing checks. The maximum defaults to two given words, not counting particles such as "del" (so "Maria del Carmen" passes and "Mary Ann Smithson" holds), and is settable. Role and department words still hold compounds; names without a surname keep the prior structural checks.
 - First-name fields hold unaccounted extra words instead of approving role phrases or guessing away middle words. Confirmed surnames, comma order and recognized suffixes remain supported.
 - Trailing personal credentials hold companies at any length, before and after legal-suffix removal, while business ordinals remain supported.
 - MACHINE and MACHINERY case normally in companies while uncertain personal Mac casing still holds.
