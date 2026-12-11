@@ -13,7 +13,8 @@ rows (about ten) with the classifier's answer and the operator's label.
 The question is refused when it:
   1. is missing, or has no yes or no description (or the two are the same)
   2. is open-ended: after any leading context ("Based on its website,") it opens
-     with what, which, how or an instruction such as describe or list, or it asks
+     with what, which, how or an instruction such as describe or list (unless the
+     instruction asks for a yes or no, "Tell me whether ..."), or it asks
      someone to describe the company ("Can you describe ...?"); wording that
      opens neither way passes with a Check: line
   3. lacks the operator's confirmation that it tests one condition
@@ -66,12 +67,13 @@ OPENERS = {"is", "are", "was", "were", "does", "do", "did", "has", "have", "had"
 CONTRACTIONS = {word + "n't" for word in OPENERS if word not in {"can", "will", "may"}}
 CONTRACTIONS.update({"can't", "won't", "shan't"})
 # Refuse only on positive evidence. Open words start an open question or an instruction.
-OPEN_WORDS = {"what", "which", "who", "whom", "whose", "why", "where", "when", "how",
-              "describe", "explain", "list", "summarize", "summarise", "outline", "tell", "name",
-              "identify", "give", "provide"}
+QUESTION_WORDS = {"what", "which", "who", "whom", "whose", "why", "where", "when", "how"}
+INSTRUCTION_WORDS = {"describe", "explain", "list", "summarize", "summarise", "outline", "tell",
+                     "name", "identify", "give", "provide", "let", "answer", "state"}
+BINARY_MARKER = re.compile(r"\b(?:whether|yes\s*(?:/|or|-or-)\s*no)\b", re.I)
 ASIDE_WORDS = {"when", "where", "while", "which", "who", "whose"}
 # "Tell me whether ..." asks for a yes or no, not a description.
-BINARY_ASK = re.compile(r"^(?:tell|let)\s+(?:me|us)\s+(?:know\s+)?(?:whether|if)\b")
+BINARY_ASK = re.compile(r"^(?:tell|let|identify|state|answer)\s+(?:me\s+|us\s+)?(?:know\s+)?(?:whether|if)\b")
 # A describe-request asks a person to describe the company ("Can you describe what this company
 # sells?"). "They" usually means the company, and "tell me whether" is still a yes/no ask, so
 # neither is one; a capability question ("Can this platform tell whether ...") has no person subject.
@@ -244,9 +246,11 @@ def read_rounds(data: dict) -> List[dict]:
 
 
 def question_clause(text: str) -> tuple:
-    """Find the clause that decides the question's shape. Walk the clause starts (the text, then
-    after each comma): an auxiliary means yes/no, an open question word or an instruction means
-    open-ended, anything else ("Based on its website,") is context and the walk goes on.
+    """Find the clause that decides the question's shape. Clauses start at the text and after each
+    comma, colon or semicolon. An auxiliary means yes/no. An instruction (describe, list, tell, give
+    ...) is open-ended unless the text asks for a yes or no ("whether", "yes/no") or a yes/no clause
+    follows ("Tell me, is this company ...?"). A question word is open-ended unless it starts an
+    aside ("When assessing its business,") before a yes/no clause. Anything else is context.
     Returns ("yes/no" | "open" | "undecided", clause)."""
     def words_of(part):
         words = [w.lower() for w in re.findall(r"[A-Za-z']+", part)]
@@ -254,26 +258,33 @@ def question_clause(text: str) -> tuple:
             words = words[1:]
         return words
 
-    segments = text.split(",")
-    clauses = []  # (words to the end of the text, words in this comma segment)
+    binary = bool(BINARY_MARKER.search(text))
+
+    def own(words):
+        if words[0] in OPENERS | CONTRACTIONS or BINARY_ASK.match(" ".join(words)):
+            return "yes/no"
+        if words[0] in INSTRUCTION_WORDS:
+            return "yes/no" if binary else "instruction"
+        if words[0] in QUESTION_WORDS:
+            return "question word"
+        return None
+
+    segments = re.split(r"[,:;]", text)
+    clauses = []  # (words to the end of the text, words in this segment)
     for i in range(len(segments)):
         words = words_of(",".join(segments[i:]))
         if words:
             clauses.append((words, words_of(segments[i])))
     for index, (words, segment) in enumerate(clauses):
-        if words[0] in OPENERS | CONTRACTIONS:
+        kind = own(words)
+        if kind == "yes/no":
             return "yes/no", " ".join(words)
-        if BINARY_ASK.match(" ".join(words)):
-            return "yes/no", " ".join(words)
-        if words[0] in OPEN_WORDS:
-            # An aside such as "When assessing its business," or ", which may be outdated,"
-            # is context when a later clause asks the yes/no question. "How, if at all," is not.
-            aside = words[0] in ASIDE_WORDS and len(segment) > 1
-            later = any(w[0] in OPENERS | CONTRACTIONS for w, _ in clauses[index + 1:])
-            if not (aside and later):
-                return "open", " ".join(words)
+        if kind:
+            later = any(own(w) == "yes/no" for w, _ in clauses[index + 1:])
+            if later and (kind == "instruction" or (words[0] in ASIDE_WORDS and len(segment) > 1)):
+                continue
+            return "open", " ".join(words)
     return "undecided", text
-
 
 def question_problems(q: dict) -> List[str]:
     out = []

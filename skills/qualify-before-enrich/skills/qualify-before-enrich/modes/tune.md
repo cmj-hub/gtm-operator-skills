@@ -25,7 +25,7 @@ Any cheap yes/no classifier works. The scorer does not call one and does not car
 
 Ask one thing at a time:
 
-1. Ask one yes/no question about one company. Set `question.one_condition: true` once you have checked it asks one thing. Treat any `Check:` lines as prompts to re-read, not refusals. Label agreement across rounds is the real test. The scorer refuses only a question it can see is open-ended: after any leading context ("Based on its website,"), one that opens with what, which, how or an instruction such as describe or list, or one that asks someone to describe the company. Wording it cannot place passes with a `Check:` line.
+1. Ask one yes/no question about one company. Set `question.one_condition: true` once you have checked it asks one thing. Treat any `Check:` lines as prompts to re-read, not refusals. Label agreement across rounds is the real test. The scorer refuses only a question it can see is open-ended: after any leading context ("Based on its website,"), one that opens with what, which, how or an instruction such as describe or list (an instruction that asks for a yes or no, such as "Tell me whether ..." or "Give a yes/no answer: is ...?", is fine), or one that asks someone to describe the company. Wording it cannot place passes with a `Check:` line.
 2. What makes the answer yes? Write it as a description a stranger could apply.
 3. What makes the answer no? Name the lookalikes: the near misses the classifier will confuse with yes.
 

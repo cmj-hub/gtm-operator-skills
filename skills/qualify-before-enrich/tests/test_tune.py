@@ -198,6 +198,13 @@ class Question(unittest.TestCase):
             "Based on its product pages, which may be outdated, is this company a deposit-taking bank?",
             "When assessing its primary business, is this company a deposit-taking bank?",
             "Where information is available, does this company accept customer deposits?",
+            "Please provide a yes/no answer: is this company a deposit-taking bank?",
+            "Identify whether this company accepts customer deposits.",
+            "When reviewing its website, tell me whether this company accepts deposits.",
+            "Tell me, is this company a deposit-taking bank?",
+            "Give a yes/no answer: is this company a deposit-taking bank?",
+            "Provide a yes or no answer: does this company accept deposits?",
+            "Answer yes or no; does this company accept deposits?",
         )
         for text in passes:
             with self.subTest(text=text):
@@ -220,6 +227,8 @@ class Question(unittest.TestCase):
             "Based on its website, what, if anything, does this company sell?",
             "Who, in your view, owns this company?",
             "When was this company founded?",
+            "Provide a summary: what does this company sell?",
+            "Give the industry this company is in.",
         )
         for text in refuses:
             with self.subTest(text=text):
