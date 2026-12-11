@@ -306,5 +306,30 @@ class ReviewRound2(unittest.TestCase):
         self.assertNotIn("canary", result.stdout + result.stderr)
 
 
+class ReviewRound4(unittest.TestCase):
+    """Codex reviews G and H on PR #45."""
+
+    def test_young_or_undated_domain_without_counts_is_not_capacity(self):
+        burned = dict(domain="burned.example", age_days=90, auth="pass", sent=600, replies=0, bounces=0,
+                      placement_inbox=0.1, control_inbox=0.9)
+        for replacement in (dict(domain="replacement.example", age_days=1, auth="pass"),
+                            dict(domain="replacement.example", auth="pass")):
+            result = fleet.plan(dict(as_of="2026-12-10", daily_target=20, per_domain_daily=20,
+                                     domains=[dict(burned), replacement]))
+            verdicts = [d["verdict"] for d in result["domains"]]
+            self.assertEqual(verdicts, ["HOLD_CANCEL", "NEEDS_DATA"], replacement)
+            self.assertEqual(result["capacity"]["usable_now"], 0)
+
+    def test_falsy_values_of_the_wrong_type_exit_2(self):
+        cases = ['{"domains":[{"domain":"a.example","status":[]}]}',
+                 '{"domains":[{"domain":"a.example","status":false}]}',
+                 '{"domains":[{"domain":"a.example","status":0}]}',
+                 '{"thresholds":[],"domains":[{"domain":"a.example"}]}',
+                 '{"proposed_cancel":"","domains":[{"domain":"a.example"}]}']
+        for stdin in cases:
+            result = run(["--stdin"], stdin=stdin)
+            self.assertEqual(result.returncode, 2, stdin)
+
+
 if __name__ == "__main__":
     unittest.main()

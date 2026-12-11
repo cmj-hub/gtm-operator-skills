@@ -54,7 +54,8 @@ Report:
 - Before the floor, there is no call. Watching a test and stopping when it looks good finds winners that are not there.
 - A winner needs 10 or more positive replies in all, a smaller arm that expects 5 or more positives and 5 or more non-replies at the pooled rate, and p under 0.05.
 - With enough data (the first two hold) and p of 0.05 or more, the call is "no difference": no gap was detected at this sample. That does not prove the arms are equal. Keeping the cheaper arm is a cost choice, not a finding.
-- Without enough data the call is "inconclusive": keep running, or stop and log it as inconclusive. Never log it as "no difference".
+- Without enough data the call is "inconclusive". Log it as inconclusive, never as "no difference".
+- The floor is fixed before the test starts. Never extend a test or raise its floor after looking at the counts: each extra look raises the chance of a false winner. For a firmer answer, plan a new test with a larger floor.
 - A list test says nothing about copy, and the reverse. A combined test cannot say which change won; turn its lead into a single-variable test.
 
 ## References

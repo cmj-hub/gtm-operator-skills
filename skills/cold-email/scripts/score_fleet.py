@@ -221,7 +221,8 @@ def auth_state(value) -> Optional[bool]:
 
 
 def thresholds(data: dict) -> dict:
-    given = data.get("thresholds") or {}
+    given = data.get("thresholds")
+    given = {} if given is None else given
     if not isinstance(given, dict):
         fail_input("thresholds must be an object")
     out = dict(DEFAULTS)
@@ -249,7 +250,8 @@ def judge(row: dict, today: dt.date, t: dict) -> dict:
     if not isinstance(name, str) or not name.strip():
         fail_input("every domain needs a domain name")
     name = name.strip().lower()
-    status = row.get("status") or "active"
+    status = row.get("status")
+    status = "active" if status is None else status
     if not isinstance(status, str) or status not in STATUSES:
         fail_input("status must be active, reserve or warmup")
 
@@ -302,13 +304,13 @@ def judge(row: dict, today: dt.date, t: dict) -> dict:
     if auth is None:
         return give("CHECK_AUTH", "SPF, DKIM and DMARC not confirmed",
                     "run /cold-email:cold-email deliverability on this domain before judging it")
+    if missing:
+        return give("NEEDS_DATA", f"{', '.join(missing)} missing; not judged (unknown is not zero)",
+                    "add the counts from the sending tool (0 when there were none) and run this again")
     if age is None:
         return give("TOO_YOUNG", "no age or first_send date; not judged")
     if age < t["min_age_days"]:
         return give("TOO_YOUNG", f"{age} days old (floor {t['min_age_days']}); too early to judge")
-    if missing:
-        return give("NEEDS_DATA", f"{', '.join(missing)} missing; not judged (unknown is not zero)",
-                    "add the counts from the sending tool (0 when there were none) and run this again")
     if sent < t["min_sent"]:
         return give("LOW_SAMPLE", f"{sent} sends (floor {t['min_sent']}); judge next window")
 
@@ -413,7 +415,8 @@ def plan(data: dict) -> dict:
             reasons.append(f"{d['domain']} {d['verdict']}: {d['why']}")
             fixes.append(d["action"])
 
-    proposed = data.get("proposed_cancel") or []
+    proposed = data.get("proposed_cancel")
+    proposed = [] if proposed is None else proposed
     if not isinstance(proposed, list) or any(not isinstance(p, str) for p in proposed):
         fail_input("proposed_cancel must be a list of domain names")
     by_name = {d["domain"]: d for d in domains}

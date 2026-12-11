@@ -221,5 +221,16 @@ class ReviewRound2(unittest.TestCase):
         self.assertNotIn("canary", result.stdout + result.stderr)
 
 
+class ReviewRound4(unittest.TestCase):
+    """Codex reviews G and H on PR #45: never extend a test after looking."""
+
+    def test_refusals_never_advise_running_longer_after_a_look(self):
+        for name, fix in exp.FIXES:
+            self.assertNotIn("keep running", fix, name)
+            self.assertNotIn("higher floor", fix, name)
+        doc = (ROOT / "skills" / "cold-email" / "modes" / "test.md").read_text(encoding="utf-8")
+        self.assertNotIn("keep running", doc)
+
+
 if __name__ == "__main__":
     unittest.main()
