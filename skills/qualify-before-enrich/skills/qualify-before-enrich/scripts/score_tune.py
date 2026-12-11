@@ -63,11 +63,12 @@ READER_SUBJECT = re.compile(r"^\S+\s+(?:you|we|I)\b", re.I)
 CONTRACTIONS = {word + "n't" for word in OPENERS if word not in {"can", "will", "may"}}
 CONTRACTIONS.update({"can't", "won't", "shan't"})
 # A request asks a person to describe the company ("Can someone describe what this company sells?").
-# Only a person subject makes it a request; any other subject is the company or its product doing
+# Only a person subject makes it a request ("they" usually means the company, so it is not one);
+# any other subject is the company or its product doing
 # something ("Can this platform tell whether an invoice is fraudulent?"), which is a capability question.
 INDIRECT_REQUEST = re.compile(
     r"^(?:can|could|will|would|should|may|might)\s+"
-    r"(?:someone|somebody|anyone|anybody|they|people|the\s+(?:operator|reader|user|team|analyst))\s+"
+    r"(?:someone|somebody|anyone|anybody|people|the\s+(?:operator|reader|user|team|analyst))\s+"
     r"(?:\w+\s+)?(?:describe|explain|list|summari[sz]e|tell|outline)\b", re.I)
 TERMINAL_OR_NOT = re.compile(r"\s+or\s+not\s*([?.!]?)$", re.I)
 HOSTNAME = re.compile(

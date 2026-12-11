@@ -175,7 +175,8 @@ class Question(unittest.TestCase):
                      "Can this vendor summarize what customers say on sales calls?",
                      "Can this platform tell whether an invoice is fraudulent?",
                      "Based on its website, is this company a deposit-taking bank?",
-                     "As of today, does this company accept customer deposits?"):
+                     "As of today, does this company accept customer deposits?",
+                     "Can they summarize clinical notes automatically?"):
             with self.subTest(text=text):
                 self.assertEqual(score(draft(question=dict(QUESTION, text=text))).returncode, 0)
 
@@ -193,7 +194,7 @@ class Question(unittest.TestCase):
                 self.assert_question_refused(text, "not a yes or no question")
 
     def test_indirect_description_requests_refused(self):
-        for subject in ("someone", "anyone", "somebody", "they", "the operator"):
+        for subject in ("someone", "anyone", "somebody", "the operator"):
             with self.subTest(subject=subject):
                 self.assert_question_refused(
                     f"Can {subject} describe what this company sells?",
