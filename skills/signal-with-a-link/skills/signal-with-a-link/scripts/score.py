@@ -21,6 +21,7 @@ Exit codes: 0 scored, 1 refused (fix the draft), 2 unreadable input.
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import re
 import sys
@@ -128,7 +129,7 @@ def load_payload(args: argparse.Namespace) -> object:
         fail_input("pass --file or --stdin")
     try:
         return json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
         fail_input("invalid JSON")
 
 
@@ -157,6 +158,9 @@ def url_ok(url: str) -> bool:
         return False
     try:
         parsed = urlparse(url)
+        # Older supported interpreters do not validate bracketed hosts.
+        if parsed.netloc.rpartition("@")[2].startswith("["):
+            ipaddress.IPv6Address(parsed.hostname)
     except ValueError:
         return False
     if parsed.scheme not in ("http", "https"):
@@ -164,6 +168,25 @@ def url_ok(url: str) -> bool:
     if not parsed.netloc or "." not in parsed.netloc:
         return False
     return True
+
+
+def posting_url_ok(url: str) -> bool:
+    """Check posting host syntax locally, without changing legacy base URLs."""
+    if not url_ok(url) or any(c.isspace() or ord(c) < 32 for c in url):
+        return False
+    try:
+        host = urlsplit(url).hostname
+        if not host:
+            return False
+        if ":" in host:
+            ipaddress.IPv6Address(host)
+            return True
+        host = host[:-1] if host.endswith(".") else host
+        labels = host.encode("idna").decode("ascii").split(".")
+        return all(re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?", label)
+                   for label in labels)
+    except (ValueError, UnicodeError):
+        return False
 
 
 def has_intent_score(data: dict) -> bool:
@@ -289,7 +312,7 @@ def surge_problems(data: dict, as_of: date, fields: dict) -> list[str]:
             when = (
                 parse_iso_date(nonempty_text(item.get("date"))) if isinstance(item, dict) else None
             )
-            if when is None or not url_ok(link):
+            if when is None or not posting_url_ok(link):
                 postings_ok = False
                 continue
             try:

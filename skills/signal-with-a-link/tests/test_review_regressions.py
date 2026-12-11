@@ -1,12 +1,84 @@
 """Regressions reproduced from the signal recipe reviews."""
 
+import argparse
+import contextlib
+import importlib.util
+import io
 import json
 import unittest
+from unittest import mock
 
 from test_score import SKILL, TYPED, run, score
 
 
 class ReviewRegressions(unittest.TestCase):
+    def test_posting_hostnames_must_be_valid(self):
+        hosts = ('review-canary.example@', 'review-canary .example',
+                 'review-canary\\.example', 'review-canary..example',
+                 '-review-canary.example', 'review-canary.example%',
+                 'review-canary\t.example', 'review-canary.example..')
+        for host in hosts:
+            for output in ([], ['--json']):
+                with self.subTest(host=host, output=output):
+                    obj = dict(TYPED['hiring_surge'], count=3)
+                    obj['postings'] = [dict(url='https://' + host + '/jobs/' + str(i),
+                                            date=obj['date']) for i in range(3)]
+                    result = score(obj, *output)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn('without a public url', result.stdout)
+                    self.assertNotIn('postings_counted', result.stdout)
+                    self.assertNotIn('review-canary', result.stdout + result.stderr)
+                    self.assertNotIn('Traceback', result.stdout + result.stderr)
+                    if not output:
+                        self.assertIn(' → ', result.stdout)
+                        self.assertTrue(result.stdout.splitlines()[-1].startswith('Next:'))
+
+    def test_valid_posting_hostnames_still_count(self):
+        for host in ('careers.example', 'careers.example.', 'xn--bcher-kva.example',
+                     'bücher.example', '192.0.2.1', 'user@careers.example'):
+            for output in ([], ['--json']):
+                with self.subTest(host=host, output=output):
+                    obj = dict(TYPED['hiring_surge'], count=3)
+                    obj['postings'] = [dict(url='https://' + host + '/jobs/' + str(i),
+                                            date=obj['date']) for i in range(3)]
+                    result = score(obj, *output)
+                    self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_untyped_url_validation_remains_compatible(self):
+        obj = {k: v for k, v in TYPED['funding'].items() if k != 'type'}
+        for url in ('https://careers.example@/job', 'https://careers .example/job'):
+            for output in ([], ['--json']):
+                self.assertEqual(score(dict(obj, url=url), *output).returncode, 0)
+
+    def test_deep_json_is_sanitized_bad_input(self):
+        raw = '{"canary":"REVIEW_CANARY","junk":' + '[' * 1100 + '0' + ']' * 1100 + '}'
+        try:
+            json.loads(raw)
+        except RecursionError:
+            expected = 2
+        else:
+            expected = 1  # Accepted unused fields still leave the base fields missing.
+        for output in ([], ['--json']):
+            result = run(['--stdin', *output], stdin=raw)
+            self.assertEqual(result.returncode, expected)
+            if expected == 2:
+                self.assertIn('invalid JSON', result.stderr)
+            self.assertNotIn('REVIEW_CANARY', result.stdout + result.stderr)
+            self.assertNotIn('Traceback', result.stdout + result.stderr)
+
+    def test_parser_recursion_error_is_sanitized(self):
+        spec = importlib.util.spec_from_file_location('signal_score', SKILL / 'scripts' / 'score.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        errors = io.StringIO()
+        with mock.patch.object(module, 'read_text', return_value='{}'), \
+                mock.patch.object(module.json, 'loads', side_effect=RecursionError('REVIEW_CANARY')), \
+                contextlib.redirect_stderr(errors):
+            with self.assertRaises(SystemExit) as result:
+                module.load_payload(argparse.Namespace(file='unused', stdin=False))
+        self.assertEqual(result.exception.code, 2)
+        self.assertEqual(errors.getvalue(), 'error: invalid JSON\n')
+
     def test_hostname_case_does_not_create_separate_postings(self):
         obj = dict(TYPED['hiring_surge'], count=3)
         postings = [dict(url=f'https://{host}/jobs/1', date=obj['date'])
@@ -123,10 +195,18 @@ class ReviewRegressions(unittest.TestCase):
                 payload = json.loads(score(dict(untyped, **changes), '--json').stdout)
                 self.assertEqual(set(payload), keys)
 
-    def test_huge_json_integer_is_sanitized_bad_input(self):
+    def test_huge_json_integer_follows_runtime_parser_limit(self):
         result = run(['--stdin'], stdin='{"canary":"REVIEW_CANARY", "n":' + '9' * 5000 + '}')
-        self.assertEqual(result.returncode, 2)
-        self.assertIn('invalid JSON', result.stderr)
+        try:
+            json.loads('9' * 5000)
+        except ValueError:
+            self.assertEqual(result.returncode, 2)
+            self.assertIn('invalid JSON', result.stderr)
+        else:
+            # Older runtimes accept this unused field, then refuse missing base fields.
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stderr, '')
+            self.assertIn('missing event', result.stdout)
         self.assertNotIn('REVIEW_CANARY', result.stdout + result.stderr)
         self.assertNotIn('Traceback', result.stdout + result.stderr)
 
