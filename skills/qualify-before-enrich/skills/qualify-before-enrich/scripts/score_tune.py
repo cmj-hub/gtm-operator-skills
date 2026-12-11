@@ -13,7 +13,7 @@ rows (about ten) with the classifier's answer and the operator's label.
 The question is refused when it:
   1. is missing, or has no yes or no description (or the two are the same)
   2. is not answerable yes or no (opens with which, what, how many ...)
-  3. asks about two things at once
+  3. lacks the operator's confirmation that it tests one condition
 
 The question is ready to scale only when the last two rounds:
   4. each have at least `min_rows` labelled rows (default 10)
@@ -25,7 +25,7 @@ An `unsure` answer counts as a disagreement. The defaults are settable cut-offs,
 not industry facts.
 
 Input (see examples/fit-tune-ready.json):
-  {"question": {"text": "...", "yes": "...", "no": "...", "version": "v2"},
+  {"question": {"text": "...", "yes": "...", "no": "...", "version": "v2", "one_condition": true},
    "min_rows": 10, "agreement_floor": 1.0, "min_per_label": 2,
    "rounds": [{"question_version": "v1",
                "rows": [{"domain": "a.example", "answer": "yes",
@@ -59,43 +59,9 @@ LABELS = {"yes", "no"}
 
 OPENERS = {"is", "are", "was", "were", "does", "do", "did", "has", "have", "had",
            "can", "could", "will", "would", "should", "might", "may", "must"}
-# A conservative syntax gate, not a natural-language parser. Mask only bounded
-# noun phrases, never an entire suffix that could contain another predicate.
-TWO_THINGS = [
-    re.compile(r"\b(?:and|or)\b|&", re.I),
-    re.compile(r"\b(?:as well as|but|while|whereas|yet)\b", re.I),
-    re.compile(r"\b(?:a|an|the)\s+[\w-]+\s+(?:that|which|who)\b", re.I),
-    re.compile(r"\?.*\?"),
-]
-PAIRED_GROUP = re.compile(
-    r"\b(?:to|for|of|with|between)\s+both\s+[\w-]+\s+and\s+[\w-]+(?=[?.!,;]|$)", re.I)
-EXCLUSION = re.compile(
-    r",\s*not\s+(?:a|an|the)\s+[\w-]+"
-    r"(?:\s+or\s+(?:a|an|the)\s+[\w-]+)*(?=[?.!,;]|$|\s+(?:and|or)\b)", re.I)
-# Capitalization cannot distinguish a place from a predicate such as
-# ISO-certified. Only mask named compounds, with a boundary after the name.
-COMPOUND_LOCATIONS = (
-    "Trinidad and Tobago", "Bosnia and Herzegovina", "Antigua and Barbuda",
-    "Saint Kitts and Nevis", "Saint Vincent and the Grenadines",
-    "Sao Tome and Principe", "São Tomé and Príncipe",
-    "Turks and Caicos Islands", "Wallis and Futuna",
-)
-LOCATION_NAME = re.compile(
-    r"\b(?:in|within)\s+(?:" + "|".join(re.escape(name) for name in COMPOUND_LOCATIONS)
-    + r")(?=[?.!,;]|$|\s+(?:and|or)\b)", re.I)
 READER_SUBJECT = re.compile(r"^\S+\s+(?:you|we|I)\b", re.I)
-# A bounded shared category immediately after a supply verb. Do not mask
-# arbitrary suffixes or noun/verb pairs elsewhere in the question.
-SUPPLY_VERBS = r"provide|provides|sell|sells|offer|offers"
-CATEGORY_PHRASE = re.compile(
-    r"\b(?:" + SUPPLY_VERBS + r")\s+"
-    r"[\w-]+\s+and\s+(?!(?:" + SUPPLY_VERBS + r")\b)[\w-]+(?:\s+advisory)?"
-    r"\s+(?:services|software|products)\b", re.I)
 CONTRACTIONS = {word + "n't" for word in OPENERS if word not in {"can", "will", "may"}}
 CONTRACTIONS.update({"can't", "won't", "shan't"})
-CLAUSE_AFTER_PUNCTUATION = re.compile(
-    r"[.:]\s*(?:" + "|".join(sorted(OPENERS | CONTRACTIONS))
-    + r"|what|which|who|where|when|why|how)\b", re.I)
 # Requests can address arbitrary people, not just a fixed list of pronouns.
 # Keep direct questions about a company's capabilities available.
 INDIRECT_REQUEST = re.compile(
@@ -108,26 +74,21 @@ HOSTNAME = re.compile(
     r"(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+", re.ASCII)
 
 
-def compound_question(text: str) -> bool:
-    if re.search(r"\?\s*\S|;", text) or CLAUSE_AFTER_PUNCTUATION.search(text):
-        return True
-    # A simple exclusion describes the no case. Leave subsequent conjunctions
-    # and clauses visible, including those without another auxiliary.
-    predicate = TERMINAL_OR_NOT.sub(r"\1", text)
-    predicate = EXCLUSION.sub("", predicate)
-    # Outside a bounded exclusion, commas can coordinate predicates without
-    # another auxiliary. Ask for a rewrite rather than guess the grammar.
-    predicate = re.sub(r"(?<=\d),(?=\d)", "", predicate)
-    if "," in predicate:
-        return True
-    predicate = PAIRED_GROUP.sub("customer group", predicate)
-    predicate = LOCATION_NAME.sub("in location", predicate)
-
-    # Recognize conventional noun compounds with a shared category head. Do
-    # not assume arbitrary words around a conjunction are nouns rather than
-    # verbs: that would hide shared-auxiliary predicates again.
-    predicate = CATEGORY_PHRASE.sub("category", predicate)
-    return any(pattern.search(predicate) for pattern in TWO_THINGS)
+def question_warnings(text: str) -> List[str]:
+    """Surface wording for human review, without trying to parse its meaning."""
+    text = TERMINAL_OR_NOT.sub(r"\1", text)
+    warnings = []
+    for word in ("and", "or", "&", "but", "while", "whereas", "yet", "as well as"):
+        pattern = re.escape(word) if word == "&" else r"\b" + word + r"\b"
+        if re.search(pattern, text, re.I):
+            warnings.append(f"the question contains '{word}': confirm it asks one thing")
+    if "," in re.sub(r"(?<=\d),(?=\d)", "", text):
+        warnings.append("the question contains a comma outside a number: confirm it asks one thing")
+    # A preceding word is a simple proxy for a noun, not a grammar judgement.
+    for word in ("that", "which", "who"):
+        if re.search(r"\b[\w-]+\s+" + word + r"\b", text, re.I):
+            warnings.append(f"the question contains '{word}' after a word: confirm it asks one thing")
+    return warnings
 
 
 NEXT_FIX = "Next: fix the lines above, run the question on a fresh batch, and run this again."
@@ -213,10 +174,13 @@ def number(data: dict, key: str, default, whole: bool):
 def read_question(data: dict) -> dict:
     value = data.get("question")
     if value is None:
-        return dict(text="", yes="", no="", version="")
+        return dict(text="", yes="", no="", version="", one_condition=False)
     if not isinstance(value, dict):
         fail_input("question must be an object")
-    return dict(text=one_line(value.get("text"), "question.text"),
+    if "one_condition" in value and not isinstance(value["one_condition"], bool):
+        fail_input("question.one_condition must be a boolean")
+    return dict(one_condition=value.get("one_condition", False),
+                text=one_line(value.get("text"), "question.text"),
                 yes=one_line(value.get("yes"), "question.yes"),
                 no=one_line(value.get("no"), "question.no"),
                 version=one_line(value.get("version"), "question.version"))
@@ -273,8 +237,10 @@ def question_problems(q: dict) -> List[str]:
         out.append("not a yes or no question: it does not open with is, does, has or can")
     if READER_SUBJECT.search(q["text"]) or INDIRECT_REQUEST.search(q["text"]):
         out.append("not a yes or no question about the company: it addresses the reader")
-    if compound_question(q["text"]):
-        out.append("asks about two things at once")
+    if re.search(r"\?\s*\S", q["text"]):
+        out.append("text follows the question mark")
+    if not q["one_condition"]:
+        out.append("the question is not confirmed as one condition")
     if not q["yes"]:
         out.append("missing yes description")
     if not q["no"]:
@@ -375,6 +341,7 @@ def check(data: dict) -> dict:
 
     return dict(ok=not reasons, question=question, min_rows=min_rows, agreement_floor=floor,
                 rounds=summary, balance=balance, min_per_label=min_per_label, reasons=reasons,
+                warnings=question_warnings(question["text"]),
                 fixes=[fix_for(r) for r in reasons], next=NEXT_PASS if not reasons else NEXT_FIX)
 
 
@@ -385,6 +352,8 @@ FIX_RULES = [
     (re.compile(r"^round \d+ has \d+ labelled rows"), "label more rows in that round, or add a fresh batch"),
     (re.compile(r"^round \d+ agreement"), "fix the question from the disagreements, then run a fresh batch"),
     (re.compile(r"^last two rounds used different"), "run two fresh rounds on the current version"),
+    (re.compile(r"^the question is not confirmed as one condition"),
+     "read it; if it asks one thing set question.one_condition to true, otherwise split it into separate questions"),
     (re.compile(r"^the question (is|text changed)"), "run two fresh rounds on the question as written, or set question.version"),
     (re.compile(r"^round \d+ repeats"), "label a fresh batch of companies"),
     (re.compile(r"^only \d+ no label"), "add likely-no companies to the batch (lenders, vendors, lookalikes)"),
@@ -397,7 +366,7 @@ FIX_RULES = [
     (re.compile(r"^yes and no descriptions are the same"), "describe yes and no differently"),
     (re.compile(r"^not a yes or no question about the company"), "ask directly about the company, not the reader"),
     (re.compile(r"^not a yes or no question"), "rewrite it as a question that opens with is, does, has or can"),
-    (re.compile(r"^asks about two things"), "split it into two questions and tune each on its own"),
+    (re.compile(r"^text follows the question mark"), "keep one question with nothing after its question mark"),
 ]
 
 
@@ -428,6 +397,7 @@ def format_text(result: dict) -> str:
         lines.append("refused:")
         for reason, fix in zip(result["reasons"], result["fixes"]):
             lines.append(f"- {reason} → {fix}")
+    lines.extend("Check: " + warning for warning in result["warnings"])
     lines.append(result["next"])
     return "\n".join(lines)
 

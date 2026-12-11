@@ -24,6 +24,7 @@ QUESTION = {
     "yes": "It holds customer deposits and is licensed as a bank.",
     "no": "A lender, a vendor to banks, a broker or anything else.",
     "version": "v2",
+    "one_condition": True,
 }
 
 
@@ -87,38 +88,6 @@ class Question(unittest.TestCase):
             q = dict(QUESTION, text=text)
             self.assertTrue(has(draft(question=q), "not a yes or no question"), text)
 
-    def test_two_things_at_once_refused(self):
-        for text in ("Is this company a bank and does it hold deposits?",
-                     "Is this company a bank or is it a credit union?",
-                     "Is this a bank? Does it hold deposits?",
-                     "Is this company both a bank and licensed in Canada?",
-                     "Is this company a bank, not a lender? Does it hold deposits?"):
-            q = dict(QUESTION, text=text)
-            self.assertTrue(has(draft(question=q), "asks about two things"), text)
-
-    def test_one_thing_with_or_in_the_description_is_fine(self):
-        q = dict(QUESTION, text="Is this company a deposit-taking bank, not a lender or a vendor?")
-        self.assertFalse(has(draft(question=q), "asks about two things"))
-
-    def test_conditions_after_exclusions_are_refused(self):
-        for text in (
-            "Is this company a bank, not a lender, and based in Canada?",
-            "Is this company a bank, not a lender, and does it employ over 100 people?",
-            "Is this company a bank, not a lender and based in Canada?",
-        ):
-            with self.subTest(text=text):
-                result = score(draft(question=dict(QUESTION, text=text)))
-                self.assertEqual(result.returncode, 1, result.stdout)
-                self.assertIn("asks about two things", result.stdout)
-
-    def test_semicolon_clauses_are_refused(self):
-        for text in (
-            "Does this company hold deposits; does it sell software?",
-            "Is this company a bank; does it employ over 100 people?",
-        ):
-            with self.subTest(text=text):
-                self.assertEqual(score(draft(question=dict(QUESTION, text=text))).returncode, 1)
-
     def test_single_service_and_product_noun_phrases_pass(self):
         for text in (
             "Does this company provide mergers and acquisitions advisory services?",
@@ -130,69 +99,9 @@ class Question(unittest.TestCase):
                 result = score(draft(question=dict(QUESTION, text=text)))
                 self.assertEqual(result.returncode, 0, result.stdout)
 
-    def test_numeric_grouping_commas_preserve_one_condition(self):
-        for number in ("1000", "1,000", "1,000,000"):
-            with self.subTest(number=number):
-                text = f"Does this company have more than {number} employees?"
-                self.assertEqual(score(draft(question=dict(QUESTION, text=text))).returncode, 0)
-        self.assert_question_refused(
-            "Does this company have more than 1,000 employees, sell software?",
-            "asks about two things")
-
-    def test_shared_category_head_without_a_phrase_whitelist(self):
-        for verb, category in (("provide", "health and safety services"),
-                               ("sell", "food and beverage software"),
-                               ("offer", "travel and tourism products")):
-            with self.subTest(category=category):
-                text = f"Does this company {verb} {category}?"
-                self.assertEqual(score(draft(question=dict(QUESTION, text=text))).returncode, 0)
-                for suffix in (" and employ people?", " while employing people?",
-                               " but also sell hardware?"):
-                    self.assert_question_refused(text[:-1] + suffix, "asks about two things")
-        self.assert_question_refused(
-            "Does this company hold deposits and sell software?", "asks about two things")
-
-    def test_explicit_coordinators_add_a_condition(self):
-        for text in (
-            "Is this company a bank but also a software vendor?",
-            "Does this company sell software while employing more than 100 people?",
-            "Is this company a bank yet also a software vendor?",
-            "Is this company a bank as well as a software vendor?",
-        ):
-            with self.subTest(text=text):
-                self.assert_question_refused(text, "asks about two things")
-
-    def test_category_relative_clause_adds_a_condition(self):
-        for text in (
-            "Is this company a bank that employs more than 100 people?",
-            "Is this company a bank which employs more than 100 people?",
-        ):
-            with self.subTest(text=text):
-                self.assert_question_refused(text, "asks about two things")
-        self.assertEqual(score(draft(question=dict(QUESTION, text="Is this company a bank?"))).returncode, 0)
-
     def test_conjunction_inside_location_name_passes(self):
         text = "Is this company headquartered in Trinidad and Tobago?"
         self.assertEqual(score(draft(question=dict(QUESTION, text=text))).returncode, 0)
-
-    def test_noun_phrases_do_not_hide_added_predicates(self):
-        for text in (
-            "Does this company provide research and development services and employ people?",
-            "Does this company provide research and sell software?",
-            "Is this company headquartered in Trinidad and Tobago and profitable?",
-        ):
-            with self.subTest(text=text):
-                self.assertEqual(score(draft(question=dict(QUESTION, text=text))).returncode, 1)
-
-    def test_shared_auxiliary_compounds_and_alternatives_refused(self):
-        for text in (
-            "Does this company sell software and employ more than 100 people?",
-            "Is this company based in Canada and profitable?",
-            "Does this company hold deposits and sell software?",
-            "Is this company a bank or a lender?",
-        ):
-            with self.subTest(text=text):
-                self.assertTrue(has(draft(question=dict(QUESTION, text=text)), "asks about two things"))
 
     def test_both_in_names_and_single_customer_segments_passes(self):
         for text in (
@@ -227,34 +136,12 @@ class Question(unittest.TestCase):
         self.assertFalse(out["ok"])
         self.assertIn(reason, " ".join(out["reasons"]))
 
-    def test_capitalized_predicates_are_not_location_names(self):
-        for text in (
-            "Is this company headquartered in Canada and GDPR-compliant?",
-            "Is this company based in Canada and ISO-certified?",
-            "Is this company based in Canada and Profitable?",
-            "Is this company based in Trinidad and Tobago and ISO-certified?",
-        ):
-            with self.subTest(text=text):
-                self.assert_question_refused(text, "asks about two things")
-
     def test_known_compound_locations_still_pass(self):
         for name in ("Trinidad and Tobago", "Bosnia and Herzegovina",
                      "Antigua and Barbuda", "Saint Vincent and the Grenadines"):
             with self.subTest(name=name):
                 data = draft(question=dict(QUESTION, text=f"Is this company based in {name}?"))
                 self.assertEqual(score(data).returncode, 0)
-
-    def test_punctuation_cannot_join_fit_predicates(self):
-        for text in (
-            "Is this company a bank, does it hold deposits?",
-            "Does this company hold deposits, sell software?",
-            "Is this company a bank? Does it hold deposits",
-            "Does this company sell software, employ more than 100 people?",
-            "Is this company a bank, does it sell software?",
-            "Is this company a bank, not a lender, sell software?",
-        ):
-            with self.subTest(text=text):
-                self.assert_question_refused(text, "asks about two things")
 
     def test_supported_noun_phrases_with_exclusions_still_pass(self):
         for text in (
@@ -284,45 +171,12 @@ class Question(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(score(draft(question=dict(QUESTION, text=text))).returncode, 0)
 
-    def test_period_and_colon_cannot_join_question_clauses(self):
-        for text in (
-            "Is this company a bank. What does it sell?",
-            "Is this company a bank: does it accept deposits?",
-            "Is this company a bank.Does it sell software?",
-        ):
-            with self.subTest(text=text):
-                self.assert_question_refused(text, "asks about two things")
-
     def test_punctuation_inside_company_names_still_passes(self):
         for text in ("Is this company Acme Inc.?",
                      "Is this company Example: Holdings?",
                      "Is this company A.B. Holdings?"):
             with self.subTest(text=text):
                 self.assertEqual(score(draft(question=dict(QUESTION, text=text))).returncode, 0)
-
-    def test_exclusion_cannot_mask_predicate_adjectives(self):
-        for text in ("Is this company a bank, not a lender or ISO-certified?",
-                     "Is this company a bank, not a lender or profitable?"):
-            with self.subTest(text=text):
-                self.assert_question_refused(text, "asks about two things")
-
-    def test_terminal_or_not_is_one_binary_condition(self):
-        for text in ("Is this company a bank or not?",
-                     "Does this company hold deposits or not?",
-                     "Does this company hold deposits or not"):
-            with self.subTest(text=text):
-                self.assertEqual(score(draft(question=dict(QUESTION, text=text))).returncode, 0)
-        for text in ("Is this company a bank or a lender?",
-                     "Is this company a bank or not profitable?",
-                     "Is this company a bank and profitable or not?",
-                     "Is this company a bank or not: does it accept deposits?"):
-            with self.subTest(text=text):
-                self.assert_question_refused(text, "asks about two things")
-
-    def test_symbolic_coordination_refused(self):
-        self.assert_question_refused(
-            "Does this company sell software & employ more than 100 people?",
-            "asks about two things")
 
     def test_indirect_description_requests_refused(self):
         for subject in ("someone", "anyone", "somebody", "they", "the operator"):
@@ -334,6 +188,91 @@ class Question(unittest.TestCase):
     def test_same_yes_and_no_description_refused(self):
         q = dict(QUESTION, no=QUESTION["yes"])
         self.assertTrue(has(draft(question=q), "yes and no descriptions are the same"))
+
+
+class DeclarationAndWarnings(unittest.TestCase):
+    def test_missing_or_false_declaration_refuses(self):
+        for missing in (True, False):
+            q = dict(QUESTION, one_condition=False)
+            if missing:
+                q.pop("one_condition")
+            for flags in ((), ("--json",)):
+                with self.subTest(missing=missing, flags=flags):
+                    result = score(draft(question=q), *flags)
+                    self.assertEqual(result.returncode, 1)
+                    reason = "the question is not confirmed as one condition"
+                    fix = ("read it; if it asks one thing set question.one_condition to true, "
+                           "otherwise split it into separate questions")
+                    if flags:
+                        out = json.loads(result.stdout)
+                        self.assertIn(reason, out["reasons"])
+                        self.assertIn(fix, out["fixes"])
+                    else:
+                        self.assertIn(f"- {reason} → {fix}", result.stdout)
+                        self.assertEqual(result.stdout.strip().splitlines()[-1], NEXT_FIX)
+
+    def test_category_and_relative_clause_regressions_warn_and_pass(self):
+        for text, marker in (
+            ("Does this company operate in the oil and gas industry?", "and"),
+            ("Is this company a brick-and-mortar retailer?", "and"),
+            ("Is this company a business that sells payroll software?", "that"),
+            ("Is this company a software vendor that employs more than 100 people?", "that"),
+        ):
+            with self.subTest(text=text):
+                data = draft(question=dict(QUESTION, text=text))
+                result = score(data, "--json")
+                self.assertEqual(result.returncode, 0, result.stdout)
+                out = json.loads(result.stdout)
+                self.assertTrue(out["ok"])
+                self.assertEqual(out["reasons"], [])
+                self.assertTrue(any(f"'{marker}'" in w for w in out["warnings"]))
+
+    def test_all_warning_markers_have_fixed_messages(self):
+        for word in ("and", "or", "&", "but", "while", "whereas", "yet", "as well as"):
+            with self.subTest(word=word):
+                text = f"Does this company sell software {word} employ people?"
+                self.assertEqual(tune.question_warnings(text),
+                                 [f"the question contains '{word}': confirm it asks one thing"])
+        for word in ("that", "which", "who"):
+            with self.subTest(word=word):
+                text = f"Is this company a software vendor {word} employs people?"
+                self.assertEqual(tune.question_warnings(text),
+                                 [f"the question contains '{word}' after a word: confirm it asks one thing"])
+
+    def test_numeric_commas_and_terminal_or_not_do_not_warn(self):
+        for text in ("Does this company have more than 1,000,000 employees?",
+                     "Is this company a bank or not?", "Is this company a bank or not",
+                     "Is this company a bank OR NOT!"):
+            with self.subTest(text=text):
+                self.assertEqual(tune.question_warnings(text), [])
+        self.assertEqual(tune.question_warnings("Does this company sell software, employ people?"),
+                         ["the question contains a comma outside a number: confirm it asks one thing"])
+        self.assertEqual(len(tune.question_warnings("Is this company a bank and profitable or not?")), 1)
+        self.assertEqual(len(tune.question_warnings("Is this company a bank or not profitable?")), 1)
+
+    def test_warnings_never_change_verdict_and_next_stays_last(self):
+        text = "Does this company sell software and employ people, while profitable?"
+        for rounds, expected in (([rnd("a"), rnd("b")], 0), ([rnd("a")], 1)):
+            with self.subTest(expected=expected):
+                baseline = score(draft(rounds=rounds), "--json")
+                data = draft(question=dict(QUESTION, text=text), rounds=rounds)
+                result = score(data)
+                self.assertEqual(result.returncode, expected)
+                lines = result.stdout.strip().splitlines()
+                self.assertEqual(sum(line.startswith("Check:") for line in lines), 3)
+                self.assertTrue(lines[-1].startswith("Next:"))
+                out = json.loads(score(data, "--json").stdout)
+                base = json.loads(baseline.stdout)
+                self.assertEqual(out["ok"], base["ok"])
+                self.assertEqual(out["reasons"], base["reasons"])
+                self.assertEqual(out["fixes"], base["fixes"])
+                self.assertEqual(len(out["warnings"]), 3)
+                self.assertNotIn(text, " ".join(out["warnings"]))
+
+    def test_text_after_question_mark_refuses(self):
+        result = score(draft(question=dict(QUESTION, text="Is this company a bank? Does it sell software?")))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("text follows the question mark", result.stdout)
 
 
 class Rounds(unittest.TestCase):
@@ -518,6 +457,8 @@ class Cli(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("→ tighten the yes/no description for this case", result.stdout)
         self.assertIn("refused:", result.stdout)
+        self.assertIn("round 3 agreement 90% is under the floor", result.stdout)
+        self.assertNotIn("not confirmed as one condition", result.stdout)
         self.assertEqual(result.stdout.strip().splitlines()[-1], NEXT_FIX)
 
     def test_disagreement_line_shape(self):
@@ -539,6 +480,7 @@ class Cli(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         out = json.loads(result.stdout)
         self.assertTrue(out["ok"])
+        self.assertEqual(out["warnings"], [])
         self.assertEqual(len(out["rounds"]), 2)
         self.assertEqual(out["rounds"][0]["agreement"], 1.0)
         self.assertTrue(out["next"].startswith("Next: run this question over the full list"))
@@ -556,6 +498,15 @@ class BadInput(unittest.TestCase):
         self.assertNotIn("Traceback", result.stdout + result.stderr)
         self.assertTrue(result.stderr.strip().splitlines()[-1].startswith("Next:"))
         self.assertEqual(result.stdout, "")
+
+    def test_non_boolean_declaration_is_sanitized_bad_input(self):
+        for value in (None, 0, 1, "true", CANARY, [CANARY], {"value": CANARY}):
+            for flags in ((), ("--json",)):
+                with self.subTest(value=value, flags=flags):
+                    result = score(draft(question=dict(QUESTION, one_condition=value)), *flags)
+                    self.assert_bad(result)
+                    self.assertEqual(result.stderr.splitlines()[0],
+                                     "error: question.one_condition must be a boolean")
 
     def test_url_domains_cannot_hide_duplicates_or_reuse(self):
         reused = draft(rounds=[rnd("a"), rnd("a")])

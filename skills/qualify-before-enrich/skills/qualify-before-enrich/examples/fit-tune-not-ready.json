@@ -1,6 +1,7 @@
 {
   "note": "Fictional example. Every company is made up and uses a reserved .example domain.",
   "question": {
+    "one_condition": true,
     "text": "Is this company a deposit-taking bank?",
     "yes": "It holds customer deposits and is licensed as a bank or credit union.",
     "no": "A lender that takes no deposits, a vendor that sells to banks, a broker, a fintech app or anything else.",
