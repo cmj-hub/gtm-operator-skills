@@ -3,6 +3,9 @@
 ## Unreleased: tune mode
 
 ### Fixed
+- Restrict location masking to recognized compound names so capitalized compliance predicates remain visible.
+- Refuse comma-separated fit clauses and text after a question mark while preserving bounded exclusions and supported noun phrases.
+- Refuse auxiliary-led requests addressed to the reader; keep direct company capability questions supported.
 - Keep later fit conditions visible after comma-led exclusions and refuse semicolon-separated clauses.
 - Accept capitalized location names and supported conventional noun compounds under a shared service or product category; keep other coordinated predicates refused.
 - Check explicit tested question text in each of the final two rounds even when a matching version is supplied.

@@ -71,9 +71,18 @@ PAIRED_GROUP = re.compile(
 EXCLUSION = re.compile(
     r",\s*not\s+(?:a|an|the)\s+[\w-]+"
     r"(?:\s+or\s+(?:(?:a|an|the)\s+)?[\w-]+)*(?=[?.!,;]|$|\s+(?:and|or)\b)", re.I)
+# Capitalization cannot distinguish a place from a predicate such as
+# ISO-certified. Only mask named compounds, with a boundary after the name.
+COMPOUND_LOCATIONS = (
+    "Trinidad and Tobago", "Bosnia and Herzegovina", "Antigua and Barbuda",
+    "Saint Kitts and Nevis", "Saint Vincent and the Grenadines",
+    "Sao Tome and Principe", "São Tomé and Príncipe",
+    "Turks and Caicos Islands", "Wallis and Futuna",
+)
 LOCATION_NAME = re.compile(
-    r"\b(?:in|within)\s+[A-Z][\w-]*(?:\s+[A-Z][\w-]*)*"
-    r"\s+and\s+[A-Z][\w-]*(?:\s+[A-Z][\w-]*)*(?=[?.!,;]|$|\s+(?:and|or)\b)")
+    r"\b(?:in|within)\s+(?:" + "|".join(re.escape(name) for name in COMPOUND_LOCATIONS)
+    + r")(?=[?.!,;]|$|\s+(?:and|or)\b)", re.I)
+READER_SUBJECT = re.compile(r"^\S+\s+(?:you|we|I)\b", re.I)
 CATEGORY_PHRASE = re.compile(
     r"\b(?:research\s+and\s+development|mergers\s+and\s+acquisitions|"
     r"training\s+and\s+certification)(?:\s+advisory)?"
@@ -83,11 +92,15 @@ CONTRACTIONS.update({"can't", "won't", "shan't"})
 
 
 def compound_question(text: str) -> bool:
-    if re.search(r"\?.*\?|;", text):
+    if re.search(r"\?\s*\S|;", text):
         return True
     # A simple exclusion describes the no case. Leave subsequent conjunctions
     # and clauses visible, including those without another auxiliary.
     predicate = EXCLUSION.sub("", text)
+    # Outside a bounded exclusion, commas can coordinate predicates without
+    # another auxiliary. Ask for a rewrite rather than guess the grammar.
+    if "," in predicate:
+        return True
     predicate = PAIRED_GROUP.sub("customer group", predicate)
     predicate = LOCATION_NAME.sub("in location", predicate)
 
@@ -235,6 +248,8 @@ def question_problems(q: dict) -> List[str]:
     words = re.findall(r"[A-Za-z']+", q["text"].replace("’", "'"))
     if not words or words[0].lower() not in OPENERS | CONTRACTIONS:
         out.append("not a yes or no question: it does not open with is, does, has or can")
+    if READER_SUBJECT.search(q["text"]):
+        out.append("not a yes or no question about the company: it addresses the reader")
     if compound_question(q["text"]):
         out.append("asks about two things at once")
     if not q["yes"]:
@@ -343,6 +358,7 @@ FIX_RULES = [
     (re.compile(r"^missing yes description"), "say in question.yes what makes the answer yes"),
     (re.compile(r"^missing no description"), "say in question.no what makes the answer no"),
     (re.compile(r"^yes and no descriptions are the same"), "describe yes and no differently"),
+    (re.compile(r"^not a yes or no question about the company"), "ask directly about the company, not the reader"),
     (re.compile(r"^not a yes or no question"), "rewrite it as a question that opens with is, does, has or can"),
     (re.compile(r"^asks about two things"), "split it into two questions and tune each on its own"),
 ]

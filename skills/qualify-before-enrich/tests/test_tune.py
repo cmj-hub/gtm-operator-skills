@@ -171,6 +171,77 @@ class Question(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertTrue(tune.check(draft(question=dict(QUESTION, text=text)))["ok"])
 
+    def assert_question_refused(self, text, reason):
+        data = draft(question=dict(QUESTION, text=text))
+        result = score(data)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn(reason, result.stdout)
+        self.assertTrue(any(line.startswith("- ") and " → " in line
+                            for line in result.stdout.splitlines()))
+        self.assertEqual(result.stdout.strip().splitlines()[-1], NEXT_FIX)
+        self.assertEqual(result.stderr, "")
+        result = score(data, "--json")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        out = json.loads(result.stdout)
+        self.assertFalse(out["ok"])
+        self.assertIn(reason, " ".join(out["reasons"]))
+
+    def test_capitalized_predicates_are_not_location_names(self):
+        for text in (
+            "Is this company headquartered in Canada and GDPR-compliant?",
+            "Is this company based in Canada and ISO-certified?",
+            "Is this company based in Canada and Profitable?",
+            "Is this company based in Trinidad and Tobago and ISO-certified?",
+        ):
+            with self.subTest(text=text):
+                self.assert_question_refused(text, "asks about two things")
+
+    def test_known_compound_locations_still_pass(self):
+        for name in ("Trinidad and Tobago", "Bosnia and Herzegovina",
+                     "Antigua and Barbuda", "Saint Vincent and the Grenadines"):
+            with self.subTest(name=name):
+                data = draft(question=dict(QUESTION, text=f"Is this company based in {name}?"))
+                self.assertEqual(score(data).returncode, 0)
+
+    def test_punctuation_cannot_join_fit_predicates(self):
+        for text in (
+            "Is this company a bank, does it hold deposits?",
+            "Does this company hold deposits, sell software?",
+            "Is this company a bank? Does it hold deposits",
+            "Does this company sell software, employ more than 100 people?",
+            "Is this company a bank, does it sell software?",
+            "Is this company a bank, not a lender, sell software?",
+        ):
+            with self.subTest(text=text):
+                self.assert_question_refused(text, "asks about two things")
+
+    def test_supported_noun_phrases_with_exclusions_still_pass(self):
+        for text in (
+            "Does this company provide research and development services, not a product?",
+            "Is this company a vendor to both banks and lenders, not a bank?",
+            "Is this company based in Trinidad and Tobago, not a lender or a vendor?",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(score(draft(question=dict(QUESTION, text=text))).returncode, 0)
+
+    def test_auxiliary_led_requests_are_not_company_fit_questions(self):
+        for text in (
+            "Can you describe what this company sells?",
+            "Could you explain what this company does?",
+            "Would you list this company's products?",
+            "Can we summarize this company's services?",
+        ):
+            with self.subTest(text=text):
+                self.assert_question_refused(text, "not a yes or no question")
+                self.assertIn("ask directly about the company, not the reader",
+                              score(draft(question=dict(QUESTION, text=text))).stdout)
+
+    def test_company_capability_questions_still_pass(self):
+        for text in ("Can this company accept deposits?",
+                     "Does this company describe its products online?"):
+            with self.subTest(text=text):
+                self.assertEqual(score(draft(question=dict(QUESTION, text=text))).returncode, 0)
+
     def test_same_yes_and_no_description_refused(self):
         q = dict(QUESTION, no=QUESTION["yes"])
         self.assertTrue(has(draft(question=q), "yes and no descriptions are the same"))
