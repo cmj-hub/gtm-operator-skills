@@ -359,7 +359,7 @@ class Holdout(unittest.TestCase):
         d["company_domains"] = ["app.holdout-one.example"]
         d["seeds"][-2]["name"] = "Northwind Ledger"
         d["lanes"][0]["inputs"].append("https://app.holdout-one.example/about")
-        self.assertTrue(has(d, "company_domains entry number 1 is already part of holdout-one.example"))
+        self.assertTrue(has(d, "company_domains entry number 1 sits under holdout-one.example"))
         self.assertTrue(has(d, "held-out seed holdout-one.example is in the search"))
 
         d = good()
@@ -367,6 +367,34 @@ class Holdout(unittest.TestCase):
         d["lanes"][0]["found"].append("app.existing-customer.example")
         d["candidates"].append(yes("app.existing-customer.example"))
         self.assertTrue(has(d, "company_domains entry number 1 is already part of existing-customer.example"))
+
+    def test_declaration_under_a_named_host_is_refused(self):
+        d = good()
+        d["company_domains"] = ["app.customer.de"]
+        d["exclude"].append("customer.de")
+        d["lanes"][0]["found"].append("app.customer.de")
+        d["candidates"].append(yes("app.customer.de"))
+        self.assertTrue(has(d, "company_domains entry number 1 sits under customer.de"))
+
+        d = json.loads(json.dumps(good()).replace("holdout-two.example", "held.de"))
+        d["company_domains"] = ["app.held.de"]
+        d["lanes"][0]["inputs"].append("https://app.held.de/about")
+        self.assertTrue(has(d, "company_domains entry number 1 sits under held.de"))
+        self.assertFalse(result(d)["ok"])  # app.held.de stays unreadable, so the run is refused
+
+    def test_common_word_name_can_opt_out_of_name_matching(self):
+        d = good()
+        d["seeds"][-1]["name"] = "Remote"
+        d["lanes"][0]["searched"] = "companies hiring remote software engineers"
+        self.assertTrue(has(d, "held-out seed holdout-two.example is in the search"))
+        d["seeds"][-1]["generic_name"] = True
+        p = result(d)
+        self.assertTrue(p["ok"], p["reasons"])
+        self.assertEqual(p["name_check_off"], ["holdout-two.example"])
+        r = score(d)
+        self.assertIn("name check off by choice", r.stdout)
+        d["lanes"][0]["inputs"].append("https://holdout-two.example/about")
+        self.assertTrue(has(d, "held-out seed holdout-two.example is in the search"))  # hosts still checked
 
     def test_overlapping_company_domains_refused(self):
         d = good()
@@ -744,6 +772,7 @@ class BadInput(unittest.TestCase):
             {"seeds": [{"domain": [CANARY]}]},
             {"seeds": [{"domain": 7, "why": CANARY}]},
             {"seeds": [{"domain": "a.example", "why": [CANARY]}]},
+            {"seeds": [{"domain": "a.example", "generic_name": CANARY}]},
             {"seeds": [{"domain": "a.example", "aliases": CANARY}]},
             {"candidates": [{"domain": "a.example", "fit": [CANARY]}]},
             {"lanes": [{"name": [CANARY]}]},

@@ -335,6 +335,7 @@ def check_seeds(data: dict, shared: Boundaries, found: Findings):
     min_why = setting(data, "min_why_words", DEFAULT_MIN_WHY_WORDS, True)
     seeds = Companies(shared)
     names: dict[str, list] = {}
+    generic: set = set()  # seeds whose name is a common word: hosts are checked, the name is not
     for index, row in enumerate(list_of(data, "seeds", dict), start=1):
         tag = f"seed number {index}"
         domain = norm(scalar(row, "domain", tag))
@@ -342,6 +343,9 @@ def check_seeds(data: dict, shared: Boundaries, found: Findings):
         if any(len(n) > MAX_NAME_CHARS for n in given):
             fail_input(f"{tag} name or alias is over {MAX_NAME_CHARS} characters")
         why = scalar(row, "why", tag)
+        is_generic = row.get("generic_name", False)
+        if not isinstance(is_generic, bool):
+            fail_input(f"{tag} generic_name must be true or false")
         if not domain or not valid_domain(domain):
             found.add("seeds", f"{tag} domain is not a domain", "give the company's domain, like example.com")
             continue
@@ -350,6 +354,8 @@ def check_seeds(data: dict, shared: Boundaries, found: Findings):
             continue
         seeds.add(domain)
         names[domain] = sorted({form for n in given for form in name_forms(n)})
+        if is_generic:
+            generic.add(domain)
         if words(why) < min_why:
             found.add("seeds", f"seed {domain} has no reason", f"write one line on why it is a good fit (at least {min_why} words, a default)")
     count = len(seeds.exact)
@@ -378,9 +384,10 @@ def check_seeds(data: dict, shared: Boundaries, found: Findings):
         if not names.get(domain):
             found.add("holdout", f"held-out seed {domain} has no name",
                       "add its company name (and any other names in aliases) so a search by name is caught")
+    off = sorted(d for d in holdout if d in generic)
     if count and holdout and len(holdout) >= count:
         found.add("holdout", "no seed is left as a search input", "hold out some seeds, not all of them")
-    return seeds, holdout, names
+    return seeds, holdout, names, off
 
 
 def name_forms(name: str) -> list[str]:
@@ -560,11 +567,35 @@ def check_candidates(data: dict, lanes: list[dict], seeds: Companies, exclude: C
     return {"kept": kept, "known": known, "fit": fit_of, "judged": judged, "found": found_any}
 
 
+def record_hosts(data: dict) -> set:
+    """Every host the record names as a company (seeds, holdouts, exclusions, candidates, lane results).
+    Wrong types are skipped here; the checks that follow report them."""
+    hosts: set = set()
+
+    def take(value):
+        if isinstance(value, str) and norm(value):
+            hosts.add(norm(value))
+
+    for key in ("holdout", "exclude"):
+        for item in data.get(key) if isinstance(data.get(key), list) else []:
+            take(item)
+    for key in ("seeds", "candidates"):
+        for row in data.get(key) if isinstance(data.get(key), list) else []:
+            if isinstance(row, dict):
+                take(row.get("domain"))
+    for lane in data.get("lanes") if isinstance(data.get("lanes"), list) else []:
+        if isinstance(lane, dict) and isinstance(lane.get("found"), list):
+            for item in lane["found"]:
+                take(item)
+    return hosts
+
+
 def evaluate(data: dict) -> dict:
     found = Findings()
     declared: set = set()
     shared_set = {norm(s) for s in list_of(data, "shared_hosts", str) if norm(s)}
     plain_rule = Boundaries(shared_set, set())
+    named = record_hosts(data)
     for index, item in enumerate(list_of(data, "company_domains", str), start=1):
         host = norm(item)
         if not host or not valid_domain(host):
@@ -575,6 +606,11 @@ def evaluate(data: dict) -> dict:
                       "list each company's own domain once; a subdomain belongs to its company")
             continue
         # a declaration only settles a boundary the scorer cannot read; it never splits a subdomain off its company
+        parent = next((h for h in sorted(named) if host.endswith("." + h) and h not in shared_set), None)
+        if parent:
+            found.add("domains", f"company_domains entry number {index} sits under {parent}",
+                      "remove it; a subdomain of a company already in this record belongs to that company")
+            continue
         plain_key = plain_rule.key(host)
         if host not in plain_rule.ambiguous and plain_key != host:
             found.add("domains", f"company_domains entry number {index} is already part of {plain_key}",
@@ -591,8 +627,9 @@ def evaluate(data: dict) -> dict:
             continue
         exclude.add(host)
     dry_limit = setting(data, "dry_share", DEFAULT_DRY_SHARE, False)
-    seeds, holdout, names = check_seeds(data, shared, found)
-    lanes = check_lanes(data, holdout, names, shared, found)
+    seeds, holdout, names, name_check_off = check_seeds(data, shared, found)
+    matched_names = {d: forms for d, forms in names.items() if d not in name_check_off}
+    lanes = check_lanes(data, holdout, matched_names, shared, found)
     cands = check_candidates(data, lanes, seeds, exclude, shared, found)
 
     unclear = sorted(shared.ambiguous)
@@ -645,6 +682,7 @@ def evaluate(data: dict) -> dict:
         "kept": cands["kept"] if ok else None,
         "known": cands["known"] if ok else None,
         "lanes": [{k: lane[k] for k in ("name", "rows", "new_rows")} for lane in lanes],
+        "name_check_off": name_check_off,
         "recall": recall,
         "dry": dry,
         "reasons": [f"{wrong}; {fix}" for _, wrong, fix in found.items],
@@ -678,6 +716,8 @@ def main() -> int:
             print(f"kept: {result['kept']} companies ({result['known']} seeds or excluded companies found again, not kept)")
             print(f"recall: {recall['found']}/{recall['total']} held-out seeds found")
             print(f"dry: last lane {dry['last_lane']} added {percent(dry['share'])} new companies (limit {percent(dry['limit'])})")
+            if result["name_check_off"]:
+                print("name check off by choice for: " + ", ".join(result["name_check_off"]) + " (hosts still checked)")
             print("This checks the recorded sweep. It cannot show no market segment was missed.")
         for wrong, fix in zip(wrongs, result["fixes"]):
             print(f"- {wrong} → {fix}")
