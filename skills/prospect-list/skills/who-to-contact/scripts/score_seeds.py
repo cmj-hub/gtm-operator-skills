@@ -436,8 +436,13 @@ def leaks(texts: list[str], holdout: list[str], names: dict, bounds: Boundaries)
     for value in (r for t in texts for r in readings(t)):
         hosts = HOST_IN_TEXT.findall(value.lower())
         hosts += [ascii_host(h) for h in UNICODE_HOST_IN_TEXT.findall(value.lower()) if not h.isascii()]
-        for host in hosts:
-            match = held.find(norm(host))
+        for host in (norm(h) for h in hosts):
+            # the holdout itself or any subdomain of it, whatever the country-domain rule says
+            match = next((d for d in holdout if host == d or host.endswith("." + d)), None)
+            if match is None:
+                before = set(bounds.ambiguous)
+                match = held.find(host)
+                bounds.ambiguous.intersection_update(before)  # a search source is not a company row
             if match and match not in out:
                 out.append(match)
         for domain in holdout:

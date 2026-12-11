@@ -411,6 +411,19 @@ class Holdout(unittest.TestCase):
         self.assertLess(time.monotonic() - start, 3)
         self.assertNotIn("aaaa", r.stdout + r.stderr)
 
+    def test_search_source_hosts_do_not_need_a_declared_company(self):
+        for source in ("site:boards.greenhouse.io software sales", "site:jobs.lever.co software sales"):
+            d = good()
+            d["lanes"][0]["inputs"].append(source)
+            p = result(d)
+            self.assertTrue(p["ok"], (source, p["reasons"]))
+
+    def test_any_subdomain_of_a_holdout_in_search_text_leaks(self):
+        d = json.loads(json.dumps(good()).replace("holdout-two.example", "held.de"))
+        d["lanes"][0]["inputs"].append("site:app.held.de pricing")
+        self.assertTrue(has(d, "held-out seed held.de is in the search"))
+        self.assertFalse(has(d, "cannot tell which company"))
+
     def test_unrelated_host_with_same_start_is_not_a_leak(self):
         d = good()
         d["lanes"][0]["inputs"].append("holdout-two.example.org")  # holdout-two is named Second Holdout
