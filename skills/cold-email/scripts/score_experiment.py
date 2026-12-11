@@ -20,15 +20,15 @@ next single-variable test, not a conclusion.
 
 The readout (both arms' sent and positive_replies) is refused when:
 
-  8. it makes a call before both arms reach the floor
+  8. it makes a call before both arms reach the floor, or with no counts
   9. it calls a winner on fewer than 10 positive replies in all
  10. it calls a winner when a two-sided two-proportion z-test gives
      p of 0.05 or more
  11. the call runs against the counts (the other arm is ahead, or "no
      difference" on a significant gap)
- 12. the call claims something the test type cannot show (`about`): a
-     list test says nothing about copy, and a combined test cannot say
-     which change won
+ 12. the call (a winner or "no difference") claims something the test
+     type cannot show (`about`): a list test says nothing about copy, and
+     a combined test cannot say which change won or that none did
 
 USAGE:
     python3 score_experiment.py --file gtm/experiment.json [--json]
@@ -141,7 +141,7 @@ def read_stdin_text() -> str:
 def parse_json(text: str) -> dict:
     try:
         data = json.loads(text)
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):  # JSONDecodeError, and the int-digit limit
         fail_input("invalid JSON")
     if not isinstance(data, dict):
         fail_input("JSON must be an object")
@@ -248,6 +248,8 @@ def check(data: dict) -> dict:
     stage, readout, suggested = "card", None, ""
     if (baseline is None) != (variant is None):
         reasons.append("readout needs both arms")
+    elif baseline is None and call:
+        reasons.append("concluded early: no counts recorded for either arm")
     elif baseline and variant:
         p = two_proportion_p(baseline, variant)
         positives = baseline["positive_replies"] + variant["positive_replies"]
@@ -270,7 +272,7 @@ def check(data: dict) -> dict:
                 reasons.append(f"call contradicts the counts: the counts say {leader}")
         elif call == "no difference" and callable_gap:
             reasons.append(f"call contradicts the counts: the gap is significant (p = {p:.3f}), {leader}")
-        if call in ("variant wins", "baseline wins") and about:
+        if call and about:
             outside = about if kind == "combined" else [a for a in about if a != kind]
             if outside:
                 reasons.append(f"claim outside the test: a {kind or 'untyped'} test cannot show {', '.join(outside)}")

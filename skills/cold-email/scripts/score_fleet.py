@@ -22,11 +22,15 @@ order, and stops at the first that applies:
   COPY_PROBLEM           this domain and the control both land in spam
   NOT_DELIVERABILITY     lands in the inbox and still gets no replies
 
-With `daily_target` and `per_domain_daily` it then plans capacity:
-cancel the burned, promote warmed reserves to cover the gap, and buy
-the rest (domains already warming count). A burned domain whose cancel
-would leave the fleet short becomes HOLD_CANCEL (cut its volume, cancel
-once the replacement is warm), unless it is on a blocklist.
+With `daily_target` and `per_domain_daily` it then plans capacity.
+Only active domains that are neither burned nor waiting on an auth fix
+count as usable now. It promotes warmed reserves that pass auth and are
+not blocklisted, credits domains warming or under repair against the
+buy, and buys the rest. Any gap left today is reported even when the
+buy is zero. A burned domain whose cancel would leave the fleet short
+becomes HOLD_CANCEL (cut its volume, cancel once a replacement carries
+sends), unless it is on a blocklist. A reserve or warm-up domain on a
+blocklist or with failed auth gets that verdict, never RESERVE.
 
 `proposed_cancel` lists the domains the operator means to cancel; any
 that is not BURNED is refused with its verdict.
@@ -76,6 +80,7 @@ from typing import List, Optional
 MAX_INPUT_BYTES = 2_000_000
 MAX_DOMAINS = 5_000
 
+SHARES = {"reply_floor", "bounce_ceiling", "placement_floor", "sender_share_burned", "sender_share_list"}
 DEFAULTS = {
     "min_age_days": 30,
     "min_sent": 200,
@@ -87,6 +92,7 @@ DEFAULTS = {
     "sender_share_list": 0.25,
 }
 STATUSES = {"active", "reserve", "warmup"}
+UNUSABLE_UNTIL_FIXED = {"AUTH_FIX", "CHECK_AUTH"}
 NO_ACTION = {"WARMING", "RESERVE", "TOO_YOUNG", "LOW_SAMPLE", "HEALTHY"}
 
 NEXT_OK = "Next: run this again next week; score Monday's send list first (/cold-email:cold-email list)."
@@ -134,7 +140,7 @@ def read_stdin_text() -> str:
 def parse_json(text: str) -> dict:
     try:
         data = json.loads(text)
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):  # JSONDecodeError, and the int-digit limit
         fail_input("invalid JSON")
     if not isinstance(data, dict):
         fail_input("JSON must be an object")
@@ -203,6 +209,10 @@ def thresholds(data: dict) -> dict:
             fail_input("unknown key in thresholds")
         if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
             fail_input("thresholds must be numbers of 0 or more")
+        if key in SHARES and value > 1:
+            fail_input("share thresholds must be between 0 and 1")
+        if key not in SHARES and (not isinstance(value, int) or (key == "min_classified_bounces" and value < 1)):
+            fail_input("count thresholds must be whole numbers (min_classified_bounces at least 1)")
         out[key] = value
     return out
 
@@ -219,7 +229,7 @@ def judge(row: dict, today: dt.date, t: dict) -> dict:
         fail_input("every domain needs a domain name")
     name = name.strip().lower()
     status = row.get("status") or "active"
-    if status not in STATUSES:
+    if not isinstance(status, str) or status not in STATUSES:
         fail_input("status must be active, reserve or warmup")
 
     sent, replies, bounces = count(row, "sent"), count(row, "replies"), count(row, "bounces")
@@ -253,15 +263,20 @@ def judge(row: dict, today: dt.date, t: dict) -> dict:
         return out
 
     warmed = age is not None and age >= t["min_age_days"]
-    if status == "warmup":
-        return give("WARMING", "in warm-up; not judged")
-    if status == "reserve":
-        return give("RESERVE", "warmed reserve, ready to promote" if warmed else "reserve, still warming")
+    out["ready"] = False
     if listed:
         return give("BURNED", "on a blocklist", "cancel it and stop new sequences on it now")
     if auth is False:
         return give("AUTH_FIX", "SPF, DKIM or DMARC is incomplete, which is fixable",
                     "fix the DNS records, run /cold-email:cold-email deliverability, judge again in 7 days; do not cancel")
+    if status == "warmup":
+        return give("WARMING", "in warm-up; not judged")
+    if status == "reserve" and auth is None:
+        return give("CHECK_AUTH", "reserve with SPF, DKIM and DMARC not confirmed; not ready to promote",
+                    "run /cold-email:cold-email deliverability on this domain before promoting it")
+    if status == "reserve":
+        out["ready"] = warmed
+        return give("RESERVE", "warmed reserve, ready to promote" if warmed else "reserve, still warming")
     if auth is None:
         return give("CHECK_AUTH", "SPF, DKIM and DMARC not confirmed",
                     "run /cold-email:cold-email deliverability on this domain before judging it")
@@ -279,7 +294,7 @@ def judge(row: dict, today: dt.date, t: dict) -> dict:
                         f"bounce rate {pct(bounce_rate)}, only {classified} bounces classified "
                         f"(floor {t['min_classified_bounces']})",
                         "classify the bounces (recipient missing vs sender refused) before deciding")
-        share = sender / classified
+        share = sender / classified if classified else 0.0
         if share >= t["sender_share_burned"]:
             return give("BURNED", f"bounce rate {pct(bounce_rate)}, {pct(share)} are the receiver refusing this sender",
                         "cancel it and stop new sequences on it now")
@@ -319,26 +334,32 @@ def plan_capacity(domains: List[dict], data: dict, t: dict) -> Optional[dict]:
         if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
             fail_input(f"{key} must be a whole number over 0 (or leave both out)")
 
+    # Usable now: active domains that are neither burned nor waiting on an auth fix.
     active = [d for d in domains if d["status"] == "active"]
     burned = [d for d in active if d["verdict"] == "BURNED"]
-    carrying = len(active) - len(burned)
-    shortfall = max(0, target - carrying * per)
-    ready = [d for d in domains if d["status"] == "reserve" and d["why"].startswith("warmed")]
+    repairable = sum(1 for d in active if d["verdict"] in UNUSABLE_UNTIL_FIXED)
+    usable = sum(1 for d in active if d["verdict"] != "BURNED" and d["verdict"] not in UNUSABLE_UNTIL_FIXED)
+    shortfall = max(0, target - usable * per)
+    ready = [d for d in domains if d["status"] == "reserve" and d["ready"]]
     promote = ready[:math.ceil(shortfall / per)] if shortfall else []
     remaining = max(0, shortfall - len(promote) * per)
     warming = sum(1 for d in domains if d["verdict"] == "WARMING" or
-                  (d["status"] == "reserve" and d not in ready))
-    buy = max(0, math.ceil(remaining / per) - warming)
+                  (d["verdict"] == "RESERVE" and not d["ready"]))
+    need = math.ceil(remaining / per)
+    waiting = min(need, warming + repairable)  # domains that will carry sends once warm or fixed
+    buy = need - waiting
 
     holdable = sorted((d for d in burned if not d["blocklisted"]), key=lambda d: -d["reply_rate"])
-    for d in holdable[:math.ceil(remaining / per)]:
+    replacement = "buy the replacement, cancel it once the replacement is warm" if buy else \
+        "cancel it once a warming or repaired domain carries its sends"
+    for d in holdable[:need]:
         d.update(verdict="HOLD_CANCEL",
                  why=d["why"] + "; cancelling now leaves the fleet short",
-                 action="cut its volume, buy the replacement, cancel it once the replacement is warm")
+                 action="cut its volume, " + replacement)
 
-    return dict(daily_target=target, per_domain_daily=per,
-                carrying_after_cancels=carrying * per, shortfall=shortfall,
-                promote=[d["domain"] for d in promote], warming=warming, buy=buy)
+    return dict(daily_target=target, per_domain_daily=per, usable_now=usable * per,
+                shortfall=shortfall, promote=[d["domain"] for d in promote],
+                warming=warming, repairable=repairable, waiting=waiting, buy=buy)
 
 
 def plan(data: dict) -> dict:
@@ -376,13 +397,16 @@ def plan(data: dict) -> dict:
             reasons.append(f"cancel refused: {name} is {d['verdict']}, {d['why']}")
             fixes.append(d["action"] or "keep it and judge it again next week")
 
-    if capacity and (capacity["promote"] or capacity["buy"]):
+    if capacity and capacity["shortfall"]:
         steps = []
         if capacity["promote"]:
             steps.append("promote " + ", ".join(capacity["promote"]))
         if capacity["buy"]:
             steps.append(f"buy {capacity['buy']} domain(s) now; they need warm-up before they carry sends")
-        reasons.append(f"fleet short by {capacity['shortfall']} sends a day after cancels")
+        if capacity["waiting"]:
+            steps.append(f"wait for {capacity['waiting']} warming or repaired domain(s), "
+                         "and cut the send target until they carry sends")
+        reasons.append(f"fleet short by {capacity['shortfall']} sends a day now, after cancels")
         fixes.append("; ".join(steps))
 
     return dict(ok=not reasons, as_of=today.isoformat(), thresholds=t, domains=domains,
@@ -397,8 +421,8 @@ def format_text(result: dict) -> str:
         lines.append(f"  {d['domain'].ljust(width)}  {d['verdict'].ljust(18)} {d['why']}")
     cap = result["capacity"]
     if cap:
-        lines += ["", f"Capacity: {cap['carrying_after_cancels']} of {cap['daily_target']} sends a day "
-                      f"after cancels; {cap['warming']} domain(s) warming."]
+        lines += ["", f"Capacity: {cap['usable_now']} of {cap['daily_target']} sends a day usable now, "
+                      f"after cancels; {cap['warming']} domain(s) warming, {cap['repairable']} waiting on an auth fix."]
     lines.append("")
     if result["ok"]:
         lines.append("ok: no domain needs action")

@@ -157,5 +157,23 @@ class Cli(unittest.TestCase):
             self.assertNotIn("Traceback", result.stderr)
 
 
+class ReviewFixes(unittest.TestCase):
+    """Codex review A on PR #45."""
+
+    def test_conclusion_without_counts_refused(self):
+        rs = reasons(card(conclusion="variant wins", about=["offer"]))
+        self.assertTrue(any(r.startswith("concluded early") for r in rs))
+
+    def test_scope_applies_to_no_difference(self):
+        rs = reasons(card(type="list", changes=["list"], conclusion="no difference",
+                          about=["copy"], **NOT_SIGNIFICANT))
+        self.assertTrue(any(r.startswith("claim outside the test") for r in rs))
+
+    def test_huge_integer_exits_2(self):
+        result = run(["--stdin"], stdin='{"min_sent_per_arm": 1' + "0" * 5000 + '}')
+        self.assertEqual(result.returncode, 2)
+        self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

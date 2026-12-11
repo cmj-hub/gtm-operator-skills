@@ -191,5 +191,61 @@ class Cli(unittest.TestCase):
             self.assertNotIn("Traceback", result.stderr)
 
 
+class ReviewFixes(unittest.TestCase):
+    """Codex review A on PR #45."""
+
+    def test_unsafe_reserve_is_not_promoted(self):
+        data = dict(as_of="2026-12-10", daily_target=40, per_domain_daily=20,
+                    domains=[domain("a.example"),
+                             domain("r.example", status="reserve", auth="fail", blocklisted=True, **IDLE)])
+        result = fleet.plan(data)
+        self.assertEqual(result["domains"][1]["verdict"], "BURNED")
+        self.assertEqual(result["capacity"]["promote"], [])
+        self.assertEqual(result["capacity"]["buy"], 1)
+        data["domains"][1].update(blocklisted=False)
+        result = fleet.plan(data)
+        self.assertEqual(result["domains"][1]["verdict"], "AUTH_FIX")
+        self.assertEqual(result["capacity"]["promote"], [])
+
+    def test_failed_auth_is_not_usable_capacity(self):
+        data = dict(as_of="2026-12-10", daily_target=40, per_domain_daily=20,
+                    domains=[domain("a.example"),
+                             domain("f.example", auth="fail", **IDLE),
+                             domain("c.example", bounces=40, bounces_recipient=5, bounces_sender=35)])
+        result = fleet.plan(data)
+        self.assertEqual(result["capacity"]["usable_now"], 20)
+        self.assertEqual(result["domains"][2]["verdict"], "HOLD_CANCEL")
+        self.assertEqual(result["capacity"]["repairable"], 1)
+        self.assertEqual(result["capacity"]["buy"], 0)
+
+    def test_warming_does_not_hide_a_current_shortfall(self):
+        data = dict(as_of="2026-12-10", daily_target=40, per_domain_daily=20,
+                    domains=[domain("a.example"), domain("w.example", status="warmup", age_days=2, **IDLE)])
+        result = fleet.plan(data)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["capacity"]["buy"], 0)
+        self.assertTrue(any("short by 20" in r for r in result["reasons"]))
+        self.assertTrue(any("warming" in f for f in result["fixes"]))
+
+    def test_hold_cancel_waits_for_a_warming_replacement(self):
+        data = dict(as_of="2026-12-10", daily_target=40, per_domain_daily=20,
+                    domains=[domain("a.example"),
+                             domain("c.example", bounces=40, bounces_recipient=5, bounces_sender=35),
+                             domain("w.example", status="warmup", age_days=10, **IDLE)])
+        held = fleet.plan(data)["domains"][1]
+        self.assertEqual(held["verdict"], "HOLD_CANCEL")
+        self.assertNotIn("buy", held["action"])
+
+    def test_status_and_threshold_types(self):
+        cases = ['{"domains":[{"domain":"a.example","status":["active"]}]}',
+                 '{"thresholds":{"min_classified_bounces":0},"domains":[{"domain":"a.example"}]}',
+                 '{"thresholds":{"reply_floor":2},"domains":[{"domain":"a.example"}]}',
+                 '{"domains":[{"domain":"a.example","sent":1' + "0" * 5000 + '}]}']
+        for stdin in cases:
+            result = run(["--stdin"], stdin=stdin)
+            self.assertEqual(result.returncode, 2, stdin[:80])
+            self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
