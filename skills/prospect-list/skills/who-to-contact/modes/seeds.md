@@ -29,13 +29,13 @@ Ask for about ten companies the operator already knows are a good fit. Five is t
 
 Then hold back at least two seeds. Never use them in a search, in any lane: not as an input, not in the description of what was searched, not by name. They are a check. If the sweep misses them, it is too narrow. If it finds them, that is a good sign, not proof: they are two companies, and they only stand for the parts of the market they come from. Hold back seeds that differ from each other, so the check covers more than one kind of customer. Choose the holdout before the first search so nobody picks it after seeing the results.
 
-Give each held-out seed a `name` (the company name). The scorer then catches the name in a lane's search text as well as the domain. Without a name it can only catch the domain, a parent of it or a subdomain of it.
+Give each held-out seed a `name` (the company name) and any other names it goes by in `aliases`. The scorer then catches those names in a lane's search text, spaced, hyphenated or joined ("Acme Health", "acme-health", "AcmeHealth"), as well as any host of the company. Without a name it can only catch hosts.
 
 If a holdout is missed and you change the lanes or the filter to find it, that holdout has now shaped the search. Move it into the inputs, hold back two different seeds, and note the swap in the report.
 
 Also collect `exclude`: existing customers, competitors, and anyone on a do-not-contact list. Seeds and excluded companies are never kept, even when a lane finds them. A held-out seed that is also a customer still counts for recall.
 
-A subdomain is the same company as its parent (app.acme.example is acme.example) for duplicates, exclusions and holdouts. If a parent is a platform whose subdomains are separate companies, list it in `shared_hosts`.
+Every host counts as its base domain: app.acme.example, sales.acme.example and acme.example are one company for duplicates, exclusions, holdouts and leaks. If a host is a platform whose subdomains are separate companies, list it in `shared_hosts`.
 
 ## Step 2: fingerprint the seeds
 
@@ -84,7 +84,7 @@ Settable defaults, all at the top of the file: `min_seeds` (5), `min_lanes` (3),
 | Result | Exit | What it means | What to do |
 | --- | --- | --- | --- |
 | a qualified company list | 0 | The record is consistent, kept companies have evidence, the holdout was re-found and the last lane is dry. Not proof that no segment was missed. | Go to the `Next:` line. |
-| a sweep that is too narrow | 1 | A held-out seed was not found, or was judged `no` or `unsure`. | Widen the lanes or loosen the filter. The scorer names the held-out seed it missed. Do not move the holdout. |
+| a sweep that is too narrow | 1 | A held-out seed was not found, or was judged `no` or `unsure`. | Keep this run's result. Widen the lanes or loosen the filter, then move the missed seed into the inputs and hold out two fresh seeds before rerunning (Step 1). Never report recall on a holdout the search was tuned to find. |
 | keep sweeping | 1 | The last lane still added 10% or more new companies. | Run another lane that searches a different way. |
 | a sweep that is not ready | 1 | Missing evidence, a duplicate, a found company with no judgment, a holdout in a search, or no holdout. | Fix each `- what is wrong → what to change` line. |
 

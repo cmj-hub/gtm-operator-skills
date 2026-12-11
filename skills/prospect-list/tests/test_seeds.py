@@ -201,6 +201,39 @@ class Holdout(unittest.TestCase):
         d["lanes"][2]["inputs"] = ["companies like Holdout-One"]
         self.assertTrue(has(d, "held-out seed holdout-one.example is in the search of lane lane-jobs"))
 
+    def test_two_holdouts_of_one_company_refused(self):
+        d = good()
+        d["seeds"] += [{"domain": "a.holdco.example", "why": "same buyer and same motion"},
+                       {"domain": "b.holdco.example", "why": "same buyer and same motion"}]
+        d["holdout"] = ["a.holdco.example", "b.holdco.example"]
+        self.assertTrue(has(d, "b.holdco.example is the same company as another holdout"))
+
+    def test_sibling_host_of_a_holdout_leaks(self):
+        d = good()
+        for seed in d["seeds"]:
+            if seed["domain"] == "holdout-two.example":
+                seed["domain"] = "app.holdout-two.example"
+        d["holdout"][1] = "app.holdout-two.example"
+        d["lanes"][1]["inputs"] = ["sales.holdout-two.example"]
+        self.assertTrue(has(d, "held-out seed app.holdout-two.example is in the search"))
+
+    def test_joined_and_short_names_leak(self):
+        d = good()
+        d["lanes"][0]["inputs"] = ["companies like HoldoutOne"]
+        self.assertTrue(has(d, "held-out seed holdout-one.example is in the search"))
+        d = good()
+        d["seeds"][-1]["name"] = "AX"
+        d["lanes"][2]["inputs"] = ["companies like AX"]
+        self.assertTrue(has(d, "held-out seed holdout-two.example is in the search"))
+        d["lanes"][2]["inputs"] = ["companies like Axiom"]
+        self.assertFalse(has(d, "is in the search"))
+
+    def test_aliases_are_checked(self):
+        d = good()
+        d["seeds"][-1]["aliases"] = ["Second Holdout Co"]
+        d["lanes"][2]["inputs"] = ["second-holdout co lookalikes"]
+        self.assertTrue(has(d, "held-out seed holdout-two.example is in the search"))
+
     def test_unrelated_host_with_same_start_is_not_a_leak(self):
         d = good()
         d["lanes"][0]["inputs"].append("holdout-two.example.org")  # holdout-two has no name
@@ -220,6 +253,7 @@ class Recall(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("holdout-two.example was not found", r.stdout)
         self.assertIn("widen the lanes or loosen the filter", r.stdout)
+        self.assertIn("hold out two fresh seeds", r.stdout)
         p = result(d)
         self.assertEqual(p["recall"]["missed"], ["holdout-two.example"])
         self.assertEqual(p["recall"]["found"], 1)
@@ -311,7 +345,21 @@ class Candidates(unittest.TestCase):
         self.assertTrue(p["ok"], p["reasons"])
         self.assertEqual(p["kept"], 10)
         del d["shared_hosts"]
-        self.assertFalse(has(d, "duplicate company"))  # siblings are not parent and child
+        self.assertTrue(has(d, "duplicate company shop-b.hosted.example"))  # siblings are one company
+
+    def test_sibling_subdomains_are_one_company(self):
+        d = good()
+        d["exclude"].append("sales.extra0.example")
+        d["candidates"][5]["domain"] = "app.extra0.example"
+        d["lanes"] = [{**l, "found": ["app.extra0.example" if f == "extra0.example" else f for f in l["found"]]}
+                      for l in d["lanes"]]
+        self.assertEqual(result(d)["kept"], 7)
+
+    def test_invalid_exclude_entry_is_refused(self):
+        for bad in ("//extra0.example", "not a domain", ""):
+            d = good()
+            d["exclude"].append(bad)
+            self.assertTrue(has(d, "exclude entry number 3 is not a domain"), bad)
 
     def test_excluded_yes_is_dropped_not_kept(self):
         d = good()
@@ -468,6 +516,12 @@ class BadInput(unittest.TestCase):
             {"lanes": [{"name": CANARY, "searched": [CANARY]}]},
             {"seeds": [{"domain": "a.example", "name": [CANARY]}]},
             {"candidates": [{"domain": "a.example", "fit": "yes", "evidence": CANARY}]},
+            {"seeds": [{"domain": [CANARY]}]},
+            {"seeds": [{"domain": 7, "why": CANARY}]},
+            {"seeds": [{"domain": "a.example", "why": [CANARY]}]},
+            {"seeds": [{"domain": "a.example", "aliases": CANARY}]},
+            {"candidates": [{"domain": "a.example", "fit": [CANARY]}]},
+            {"lanes": [{"name": [CANARY]}]},
             {"min_seeds": CANARY},
             {"dry_share": CANARY},
             {"dry_share": 0},
