@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased: signal recipes
+
+### Added
+- `references/recipes.md`: one recipe per signal type (`job_posting`, `funding`, `new_in_role`, `hiring_surge`, `pricing_change`, `technology`, `customer_mention`, `post`). Each gives what counts, the near-miss, the kinds of public source, what to capture, the fields, a settable staleness default, the copy shape and the trap. No vendor named.
+- Scorer: optional `type`. With a type it requires that type's fields, applies the type's staleness default (settable with `max_age_days`) and refuses a missing, malformed or stale field as `- what is wrong → what to change`. A `hiring_surge` count must come from listed, dated postings inside `window_days`. Without `type` nothing changes.
+- `recipe` argument in `SKILL.md`, and two trigger phrases ("where do I find a signal", "how old is too old").
+- Examples `signal-typed-new-in-role.json`, `signal-typed-hiring-surge.json`, `signal-typed-missing-field.json`; eval `hiring-surge-count`; tests for each typed refusal and pass path.
+
 ## 0.1.0 — 2026-10-08
 
 - First public MIT release.

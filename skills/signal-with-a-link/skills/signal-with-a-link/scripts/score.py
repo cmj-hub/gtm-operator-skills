@@ -8,6 +8,10 @@ Stdlib only. No network. No paid APIs.
   python3 scripts/score.py --file examples/signal-good.json --json
   python3 scripts/score.py --file examples/signal-good.json --as-of 2026-10-08
 
+An optional "type" (job_posting, funding, new_in_role, hiring_surge,
+pricing_change, technology, customer_mention, post) adds that type's
+required fields and staleness default. See references/recipes.md.
+
 A signal is a dated, linkable event. An intent score without a URL and a
 date is refused. Firmographic state is not a signal.
 
@@ -51,6 +55,29 @@ FIRMOGRAPHIC_LABELS = {
     "vp of marketing",
     "vp sales",
 }
+
+# Optional `type`: each names the fields that type must carry and a staleness
+# default in days. The days are settable defaults (`max_age_days` on the
+# signal), not facts about how long a signal stays useful.
+TYPES = {
+    "job_posting": {"max_age": 30, "fields": ("role", "quote")},
+    "funding": {"max_age": 60, "fields": ("round",)},
+    "new_in_role": {"max_age": 60, "fields": ("person", "role", "start_date")},
+    "hiring_surge": {
+        "max_age": 30,
+        "fields": ("department", "count", "window_days", "postings"),
+    },
+    "pricing_change": {"max_age": 60, "fields": ("change",)},
+    "technology": {"max_age": 90, "fields": ("technology", "evidence")},
+    "customer_mention": {"max_age": 90, "fields": ("customer",)},
+    "post": {"max_age": 14, "fields": ("author", "quote")},
+}
+QUOTE_TYPES = ("job_posting", "post")
+MIN_QUOTE_WORDS = 4
+PRICING_CHANGES = ("published", "changed")
+DEFAULT_MIN_SURGE = 3
+MAX_WINDOW_DAYS = 90
+MAX_SETTABLE_AGE = 365
 
 URL_RE = re.compile(r"^https?://", re.IGNORECASE)
 DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
@@ -156,6 +183,158 @@ def event_problems(event: str) -> list[str]:
     return []
 
 
+def whole_number(value: object, low: int, high: int) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    if value < low or value > high:
+        return None
+    return value
+
+
+def resolve_type(data: dict) -> tuple[str | None, list[str]]:
+    raw = data.get("type")
+    if raw is None:
+        return None, []
+    if isinstance(raw, str) and raw.strip() in TYPES:
+        return raw.strip(), []
+    names = ", ".join(sorted(TYPES))
+    return None, [f"type is not one of {names}; pick one of them or drop type"]
+
+
+def resolve_max_age(data: dict, signal_type: str | None) -> tuple[int, list[str]]:
+    if signal_type is None:
+        return MAX_AGE_DAYS, []
+    default = TYPES[signal_type]["max_age"]
+    raw = data.get("max_age_days")
+    if raw is None:
+        return default, []
+    value = whole_number(raw, 1, MAX_SETTABLE_AGE)
+    if value is None:
+        return default, [
+            f"max_age_days is not a whole number from 1 to {MAX_SETTABLE_AGE}; "
+            "fix it or drop it to use the type default"
+        ]
+    return value, []
+
+
+def surge_problems(data: dict, as_of: date, fields: dict) -> list[str]:
+    reasons: list[str] = []
+    count = None
+    window = None
+    if data.get("count") is not None:
+        count = whole_number(data.get("count"), 1, 10_000)
+        if count is None:
+            reasons.append("count is not a whole number of 1 or more; count the dated postings")
+    if data.get("window_days") is not None:
+        window = whole_number(data.get("window_days"), 1, MAX_WINDOW_DAYS)
+        if window is None:
+            reasons.append(
+                f"window_days is not a whole number from 1 to {MAX_WINDOW_DAYS}; "
+                "name the span the postings fall in"
+            )
+    floor = DEFAULT_MIN_SURGE
+    if data.get("min_count") is not None:
+        floor = whole_number(data.get("min_count"), 1, 10_000)
+        if floor is None:
+            reasons.append("min_count is not a whole number of 1 or more; fix it or drop it")
+            floor = DEFAULT_MIN_SURGE
+    postings = data.get("postings")
+    dated: dict = {}
+    postings_ok = False
+    if isinstance(postings, list) and postings:
+        postings_ok = True
+        for item in postings:
+            link = nonempty_text(item.get("url")) if isinstance(item, dict) else ""
+            when = (
+                parse_iso_date(nonempty_text(item.get("date"))) if isinstance(item, dict) else None
+            )
+            if when is None or not url_ok(link):
+                postings_ok = False
+                continue
+            dated[link] = when
+        if not postings_ok:
+            reasons.append(
+                "postings has an entry without a public url and an ISO date; "
+                "list each posting with its url and date"
+            )
+    elif postings is not None and postings != []:
+        reasons.append(
+            "postings is not a list of dated postings; list each posting with its url and date"
+        )
+    if count is not None and count < floor:
+        reasons.append(
+            f"count is under {floor}; a surge needs at least {floor} postings, or set min_count"
+        )
+    if count is not None and window is not None and postings_ok:
+        inside = [when for when in dated.values() if 0 <= (as_of - when).days <= window]
+        if count > len(inside):
+            reasons.append(
+                f"count is {count} but only {len(inside)} of the listed postings are dated "
+                f"inside the last {window} days; list the postings or lower count"
+            )
+        fields["postings_counted"] = len(inside)
+    return reasons
+
+
+def typed_problems(
+    signal_type: str, data: dict, as_of: date, max_age: int, company: str
+) -> tuple[list[str], dict]:
+    reasons: list[str] = []
+    fields: dict = {}
+    for name in TYPES[signal_type]["fields"]:
+        raw = data.get(name)
+        if name in ("count", "window_days"):
+            if raw is None:
+                reasons.append(f"missing {name}; add the {name} from the dated postings")
+            else:
+                fields[name] = raw
+        elif name == "postings":
+            if raw is None or raw == []:
+                reasons.append("missing postings; list each dated posting with its url and date")
+        elif not nonempty_text(raw):
+            reasons.append(f"missing {name}; add the {name} you saw on the source page")
+        else:
+            fields[name] = nonempty_text(raw)
+
+    quote = fields.get("quote")
+    if quote and signal_type in QUOTE_TYPES and len(quote.split()) < MIN_QUOTE_WORDS:
+        reasons.append(f"quote is under {MIN_QUOTE_WORDS} words; copy the source's own words")
+
+    start = fields.get("start_date")
+    if signal_type == "new_in_role" and start:
+        parsed = parse_iso_date(start)
+        if parsed is None:
+            reasons.append("start_date is not YYYY-MM-DD; use an ISO date like 2026-09-22")
+        elif (as_of - parsed).days > max_age:
+            reasons.append(
+                f"start_date is older than {max_age} days; they are not new in the role, "
+                "find a fresher event"
+            )
+
+    if signal_type == "pricing_change":
+        change = nonempty_text(data.get("change"))
+        if change and change not in PRICING_CHANGES:
+            reasons.append(
+                f"change is not one of {', '.join(PRICING_CHANGES)}; say which one you saw"
+            )
+        elif change == "changed":
+            compared = nonempty_text(data.get("compared_with"))
+            if not compared:
+                reasons.append(
+                    "missing compared_with; link or describe the earlier version you compared"
+                )
+            else:
+                fields["compared_with"] = compared
+
+    if signal_type == "customer_mention" and company and fields.get("customer"):
+        if fold(fields["customer"]) == fold(company):
+            reasons.append("customer is the company itself; name a customer the prospect names")
+
+    if signal_type == "hiring_surge":
+        reasons.extend(surge_problems(data, as_of, fields))
+    return reasons, fields
+
+
 def evaluate(data: dict, as_of: date) -> dict:
     event = nonempty_text(data.get("event"))
     url = nonempty_text(data.get("url"))
@@ -164,6 +343,11 @@ def evaluate(data: dict, as_of: date) -> dict:
     intent = has_intent_score(data)
 
     reasons: list[str] = []
+
+    signal_type, type_reasons = resolve_type(data)
+    max_age, age_reasons = resolve_max_age(data, signal_type)
+    reasons.extend(type_reasons)
+    reasons.extend(age_reasons)
 
     if intent and (not url or not raw_date):
         reasons.append(
@@ -191,10 +375,16 @@ def evaluate(data: dict, as_of: date) -> dict:
             reasons.append("date is in the future; use the day the event was published")
         else:
             age = (as_of - parsed_date).days
-            if age > MAX_AGE_DAYS:
+            if age > max_age:
+                scope = f" for a {signal_type} signal" if signal_type else ""
                 reasons.append(
-                    f"date is older than {MAX_AGE_DAYS} days; find a fresher linkable event"
+                    f"date is older than {max_age} days{scope}; find a fresher linkable event"
                 )
+
+    fields: dict = {}
+    if signal_type:
+        more, fields = typed_problems(signal_type, data, as_of, max_age, company)
+        reasons.extend(more)
 
     if not reasons:
         verdict = "a dated, linkable signal"
@@ -214,6 +404,9 @@ def evaluate(data: dict, as_of: date) -> dict:
         "date": raw_date if not reasons else None,
         "company": company if not reasons else None,
         "age_days": (as_of - parsed_date).days if (not reasons and parsed_date) else None,
+        "type": signal_type if not reasons else None,
+        "max_age_days": max_age,
+        "fields": fields if not reasons else None,
         "as_of": as_of.isoformat(),
     }
 
@@ -280,6 +473,10 @@ def main() -> int:
             print(f"url: {result['url']}")
             print(f"date: {result['date']}")
             print(f"age_days: {result['age_days']}")
+            if result["type"]:
+                print(f"type: {result['type']}")
+                for key, value in result["fields"].items():
+                    print(f"{key}: {value}")
         for reason in result["reasons"]:
             wrong, fix = split_reason(reason)
             print(f"- {wrong} → {fix}")
