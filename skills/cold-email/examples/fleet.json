@@ -1,0 +1,16 @@
+{
+  "as_of": "2026-12-10",
+  "daily_target": 120,
+  "per_domain_daily": 20,
+  "proposed_cancel": ["acmemail.example", "acmeteam.example"],
+  "domains": [
+    {"domain": "tryacme.example", "status": "active", "first_send": "2026-08-03", "sent": 1240, "replies": 19, "bounces": 11, "bounces_recipient": 8, "bounces_sender": 1, "auth": "pass", "blocklisted": false},
+    {"domain": "getacme.example", "status": "active", "first_send": "2026-08-03", "sent": 1195, "replies": 15, "bounces": 9, "bounces_recipient": 7, "bounces_sender": 0, "auth": "pass", "blocklisted": false},
+    {"domain": "acmemail.example", "status": "active", "first_send": "2026-11-24", "sent": 260, "replies": 0, "bounces": 2, "auth": "pass", "blocklisted": false},
+    {"domain": "acmeteam.example", "status": "active", "first_send": "2026-08-10", "sent": 1010, "replies": 3, "bounces": 9, "auth": {"spf": true, "dkim": false, "dmarc": true}, "blocklisted": false},
+    {"domain": "acmeco.example", "status": "active", "first_send": "2026-08-10", "sent": 980, "replies": 6, "bounces": 61, "bounces_recipient": 52, "bounces_sender": 4, "auth": "pass", "blocklisted": false},
+    {"domain": "acmehello.example", "status": "active", "first_send": "2026-07-06", "sent": 1430, "replies": 2, "bounces": 74, "bounces_recipient": 12, "bounces_sender": 49, "auth": "pass", "blocklisted": false},
+    {"domain": "useacme.example", "status": "reserve", "first_send": "2026-10-20", "sent": 0, "replies": 0, "bounces": 0, "auth": "pass"},
+    {"domain": "meetacme.example", "status": "warmup", "first_send": "2026-11-30", "sent": 0, "replies": 0, "bounces": 0, "auth": "pass"}
+  ]
+}

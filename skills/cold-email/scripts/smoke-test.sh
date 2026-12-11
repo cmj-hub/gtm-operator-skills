@@ -87,6 +87,38 @@ check "dig_dns.sh syntax + run" \
   bash scripts/dig_dns.sh jaymountconsulting.com
 
 echo ""
+echo "=== score_fleet.py ==="
+check "healthy fleet passes" \
+  python3 scripts/score_fleet.py --file examples/fleet-healthy.json
+set +e
+python3 scripts/score_fleet.py --file examples/fleet.json > /dev/null
+rc=$?
+set -e
+if [ "$rc" -eq 1 ]; then
+  echo "  ✓ fleet with burned and fixable domains needs action"
+  PASSED=$((PASSED + 1))
+else
+  echo "  ✗ fleet.json should exit 1 (got $rc)"
+  FAILED=$((FAILED + 1))
+fi
+
+echo ""
+echo "=== score_experiment.py ==="
+check "single-variable card passes" \
+  python3 scripts/score_experiment.py --file examples/experiment.json
+set +e
+python3 scripts/score_experiment.py --file examples/experiment-early.json > /dev/null
+rc=$?
+set -e
+if [ "$rc" -eq 1 ]; then
+  echo "  ✓ early call on a confounded test refused"
+  PASSED=$((PASSED + 1))
+else
+  echo "  ✗ experiment-early.json should exit 1 (got $rc)"
+  FAILED=$((FAILED + 1))
+fi
+
+echo ""
 echo "Passed: $PASSED"
 echo "Failed: $FAILED"
 [ "$FAILED" -eq 0 ]

@@ -1,0 +1,13 @@
+{
+  "hypothesis": "Quoting the prospect's own job post in line one lifts positive replies over opening on the pain alone.",
+  "type": "copy",
+  "changes": [
+    "copy"
+  ],
+  "metric": "positive_reply_rate",
+  "min_sent_per_arm": 300,
+  "arms": {
+    "baseline": "pain-first opener",
+    "variant": "job-post quote opener"
+  }
+}

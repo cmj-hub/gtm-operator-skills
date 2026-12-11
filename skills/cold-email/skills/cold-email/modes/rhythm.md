@@ -37,7 +37,10 @@ Tasks the skill runs:
    search, Crunchbase, RSS, etc.)
 2. **Score the list**: run the `list` mode on `gtm/send-list.csv` for dedup +
    role-fit + freshness scoring
-3. **Set the queue**: Recommend send volume based on:
+3. **Plan the fleet** (more than one sending domain): run the `fleet`
+   mode on `gtm/fleet.json` for this week's keep / fix / cancel /
+   promote / buy plan, before setting volume
+4. **Set the queue**: Recommend send volume based on:
    - Warm-up state (`brand-config.infrastructure.warm_up_status`)
    - Reply-rate trend from last week
    - Available personalization time
@@ -117,7 +120,10 @@ Tasks:
    - Top-performing subject lines / first-line patterns
 2. **Compare to last week** + last 4-week trend
 3. **Surface 1 lever to adjust** next week — the highest-leverage
-   single change
+   single change — and write it as a test card with the `test` mode, so
+   next Friday's call is checked against the counts
+4. **Read out any test** that reached its floor this week with the
+   `test` mode; a call before the floor is refused
 
 Output:
 
@@ -176,4 +182,6 @@ just "here's what Monday needs from you."
 - [reply.md](reply.md) — Wednesday + Friday triage
 - [lint.md](lint.md) — Wednesday pre-send gate
 - [audit.md](audit.md) — quarterly meta-review
+- [fleet.md](fleet.md) — Monday fleet plan
+- [test.md](test.md) — Friday test card and readout
 - `${CLAUDE_PLUGIN_ROOT}/scripts/` — Python scoring scripts the skills shell out to
