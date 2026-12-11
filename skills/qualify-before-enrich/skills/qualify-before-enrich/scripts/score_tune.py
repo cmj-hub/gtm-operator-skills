@@ -62,7 +62,7 @@ OPENERS = {"is", "are", "was", "were", "does", "do", "did", "has", "have", "had"
 # A conservative syntax gate, not a natural-language parser. Mask only bounded
 # noun phrases, never an entire suffix that could contain another predicate.
 TWO_THINGS = [
-    re.compile(r"\b(?:and|or)\b", re.I),
+    re.compile(r"\b(?:and|or)\b|&", re.I),
     re.compile(r"\bas well as\b", re.I),
     re.compile(r"\?.*\?"),
 ]
@@ -70,7 +70,7 @@ PAIRED_GROUP = re.compile(
     r"\b(?:to|for|of|with|between)\s+both\s+[\w-]+\s+and\s+[\w-]+(?=[?.!,;]|$)", re.I)
 EXCLUSION = re.compile(
     r",\s*not\s+(?:a|an|the)\s+[\w-]+"
-    r"(?:\s+or\s+(?:(?:a|an|the)\s+)?[\w-]+)*(?=[?.!,;]|$|\s+(?:and|or)\b)", re.I)
+    r"(?:\s+or\s+(?:a|an|the)\s+[\w-]+)*(?=[?.!,;]|$|\s+(?:and|or)\b)", re.I)
 # Capitalization cannot distinguish a place from a predicate such as
 # ISO-certified. Only mask named compounds, with a boundary after the name.
 COMPOUND_LOCATIONS = (
@@ -89,14 +89,28 @@ CATEGORY_PHRASE = re.compile(
     r"\s+(?:services|software|products)\b", re.I)
 CONTRACTIONS = {word + "n't" for word in OPENERS if word not in {"can", "will", "may"}}
 CONTRACTIONS.update({"can't", "won't", "shan't"})
+CLAUSE_AFTER_PUNCTUATION = re.compile(
+    r"[.:]\s*(?:" + "|".join(sorted(OPENERS | CONTRACTIONS))
+    + r"|what|which|who|where|when|why|how)\b", re.I)
+# Requests can address arbitrary people, not just a fixed list of pronouns.
+# Keep direct questions about a company's capabilities available.
+INDIRECT_REQUEST = re.compile(
+    r"^(?:can|could|will|would|should|may|might)\s+"
+    r"(?!(?:this|that|the)\s+(?:company|business|firm|organization)\b)"
+    r".+?\s+(?:describe|explain|list|summari[sz]e|tell|outline)\b", re.I)
+TERMINAL_OR_NOT = re.compile(r"\s+or\s+not\s*([?.!]?)$", re.I)
+HOSTNAME = re.compile(
+    r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+    r"(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+", re.ASCII)
 
 
 def compound_question(text: str) -> bool:
-    if re.search(r"\?\s*\S|;", text):
+    if re.search(r"\?\s*\S|;", text) or CLAUSE_AFTER_PUNCTUATION.search(text):
         return True
     # A simple exclusion describes the no case. Leave subsequent conjunctions
     # and clauses visible, including those without another auxiliary.
-    predicate = EXCLUSION.sub("", text)
+    predicate = TERMINAL_OR_NOT.sub(r"\1", text)
+    predicate = EXCLUSION.sub("", predicate)
     # Outside a bounded exclusion, commas can coordinate predicates without
     # another auxiliary. Ask for a rewrite rather than guess the grammar.
     if "," in predicate:
@@ -209,6 +223,8 @@ def read_row(value: object) -> dict:
         domain = domain[:-1]
     if not domain:
         fail_input("each row needs a domain")
+    if len(domain) > 253 or not HOSTNAME.fullmatch(domain):
+        fail_input("domain must be a hostname without a scheme, path or port")
     answer = one_line(value.get("answer"), "answer", required=True).lower()
     if answer not in ANSWERS:
         fail_input("answer must be yes, no or unsure")
@@ -248,7 +264,7 @@ def question_problems(q: dict) -> List[str]:
     words = re.findall(r"[A-Za-z']+", q["text"].replace("’", "'"))
     if not words or words[0].lower() not in OPENERS | CONTRACTIONS:
         out.append("not a yes or no question: it does not open with is, does, has or can")
-    if READER_SUBJECT.search(q["text"]):
+    if READER_SUBJECT.search(q["text"]) or INDIRECT_REQUEST.search(q["text"]):
         out.append("not a yes or no question about the company: it addresses the reader")
     if compound_question(q["text"]):
         out.append("asks about two things at once")
@@ -269,6 +285,18 @@ def summarise(index: int, rnd: dict) -> dict:
     return dict(index=index, version=rnd["version"] or rnd["text"], used_text=not rnd["version"],
                 labelled=len(labelled), unlabelled=len(rnd["rows"]) - len(labelled), agree=agree,
                 agreement=(agree / len(labelled)) if labelled else 0.0, disagreements=misses)
+
+
+def question_identity(rnd: dict, question: dict) -> tuple:
+    """Resolve supported references to the current question before comparing."""
+    if rnd["version"]:
+        if rnd["version"] == question["version"] and (
+                not rnd["text"] or rnd["text"] == question["text"]):
+            return ("current",)
+        return ("version", rnd["version"])
+    if rnd["text"] and rnd["text"] == question["text"]:
+        return ("current",)
+    return ("text", rnd["text"])
 
 
 def pct(x: float) -> str:
@@ -313,10 +341,12 @@ def check(data: dict) -> dict:
                 balance[x["label"]] += 1
     if len(last) == 2:
         (s1, r1), (s2, r2) = last
-        if s1["version"] and s2["version"] and s1["version"] != s2["version"]:
+        identity1 = question_identity(r1, question)
+        identity2 = question_identity(r2, question)
+        if s1["version"] and s2["version"] and identity1 != identity2:
             reasons.append("last two rounds used different question versions "
                            f"({s1['version']} and {s2['version']})")
-        elif s2["version"]:
+        elif s2["version"] and identity2 != ("current",):
             current = question["text"] if s2["used_text"] else question["version"]
             if not current and not s2["used_text"]:
                 reasons.append("the question is missing its current version")

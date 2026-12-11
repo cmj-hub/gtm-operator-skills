@@ -238,9 +238,57 @@ class Question(unittest.TestCase):
 
     def test_company_capability_questions_still_pass(self):
         for text in ("Can this company accept deposits?",
-                     "Does this company describe its products online?"):
+                     "Does this company describe its products online?",
+                     "Can this company describe its products online?"):
             with self.subTest(text=text):
                 self.assertEqual(score(draft(question=dict(QUESTION, text=text))).returncode, 0)
+
+    def test_period_and_colon_cannot_join_question_clauses(self):
+        for text in (
+            "Is this company a bank. What does it sell?",
+            "Is this company a bank: does it accept deposits?",
+            "Is this company a bank.Does it sell software?",
+        ):
+            with self.subTest(text=text):
+                self.assert_question_refused(text, "asks about two things")
+
+    def test_punctuation_inside_company_names_still_passes(self):
+        for text in ("Is this company Acme Inc.?",
+                     "Is this company Example: Holdings?",
+                     "Is this company A.B. Holdings?"):
+            with self.subTest(text=text):
+                self.assertEqual(score(draft(question=dict(QUESTION, text=text))).returncode, 0)
+
+    def test_exclusion_cannot_mask_predicate_adjectives(self):
+        for text in ("Is this company a bank, not a lender or ISO-certified?",
+                     "Is this company a bank, not a lender or profitable?"):
+            with self.subTest(text=text):
+                self.assert_question_refused(text, "asks about two things")
+
+    def test_terminal_or_not_is_one_binary_condition(self):
+        for text in ("Is this company a bank or not?",
+                     "Does this company hold deposits or not?",
+                     "Does this company hold deposits or not"):
+            with self.subTest(text=text):
+                self.assertEqual(score(draft(question=dict(QUESTION, text=text))).returncode, 0)
+        for text in ("Is this company a bank or a lender?",
+                     "Is this company a bank or not profitable?",
+                     "Is this company a bank and profitable or not?",
+                     "Is this company a bank or not: does it accept deposits?"):
+            with self.subTest(text=text):
+                self.assert_question_refused(text, "asks about two things")
+
+    def test_symbolic_coordination_refused(self):
+        self.assert_question_refused(
+            "Does this company sell software & employ more than 100 people?",
+            "asks about two things")
+
+    def test_indirect_description_requests_refused(self):
+        for subject in ("someone", "anyone", "somebody", "they", "the operator"):
+            with self.subTest(subject=subject):
+                self.assert_question_refused(
+                    f"Can {subject} describe what this company sells?",
+                    "not a yes or no question")
 
     def test_same_yes_and_no_description_refused(self):
         q = dict(QUESTION, no=QUESTION["yes"])
@@ -306,6 +354,24 @@ class Rounds(unittest.TestCase):
         same["question"].pop("version")
         same["question"]["text"] = "Is it a bank?"
         self.assertTrue(tune.check(same)["ok"], reasons(same))
+
+    def test_current_text_and_version_references_can_mix_in_either_order(self):
+        for index in (0, 1):
+            with self.subTest(text_round=index):
+                data = draft()
+                item = data["rounds"][index]
+                del item["question_version"]
+                item["question"] = QUESTION["text"]
+                result = score(data, "--json")
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertTrue(json.loads(result.stdout)["ok"])
+                item["question"] = "Does this company sell software?"
+                result = score(data)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("tested different question text", result.stdout)
+                item["question"] = QUESTION["text"]
+                data["rounds"][1 - index]["question_version"] = "v1"
+                self.assertEqual(score(data).returncode, 1)
 
     def test_round_without_a_version_refused(self):
         second = rnd("b")
@@ -447,6 +513,28 @@ class BadInput(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertNotIn(CANARY, result.stdout + result.stderr)
         self.assertNotIn("Traceback", result.stdout + result.stderr)
+
+    def test_url_domains_cannot_hide_duplicates_or_reuse(self):
+        reused = draft(rounds=[rnd("a"), rnd("a")])
+        for row in reused["rounds"][1]["rows"]:
+            row["domain"] = "https://" + row["domain"]
+        duplicate = draft()
+        rows = duplicate["rounds"][1]["rows"]
+        rows[1]["domain"] = "https://" + rows[0]["domain"]
+        for data in (reused, duplicate):
+            data["canary"] = CANARY
+            with self.subTest(data=data):
+                self.assert_bad(score(data))
+
+    def test_invalid_hostnames_are_sanitized_bad_input(self):
+        for domain in (f"https://{CANARY}.example", f"{CANARY}.example/path",
+                       f"{CANARY}.example:443", f"user@{CANARY}.example",
+                       f"{CANARY} .example", f"-{CANARY}.example",
+                       f"{CANARY}..example"):
+            with self.subTest(domain=domain):
+                data = draft()
+                data["rounds"][1]["rows"][0]["domain"] = domain
+                self.assert_bad(score(data))
 
     def test_large_integer_has_sanitized_decode_failure(self):
         raw = '{"canary":"' + CANARY + '","min_rows":' + '9' * 5000 + '}'

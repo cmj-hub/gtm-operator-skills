@@ -3,6 +3,11 @@
 ## Unreleased: tune mode
 
 ### Fixed
+- Refuse question clauses after periods or colons and symbolic coordination with `&`, while preserving punctuation inside names.
+- Require articles on each noun-exclusion alternative so predicate adjectives remain visible; accept terminal "or not" for a single binary condition.
+- Refuse indirect description requests addressed to arbitrary people.
+- Validate bare hostnames before duplicate and freshness checks, rejecting URL-shaped input as sanitized exit 2.
+- Resolve current text and version references to the same question identity in either round order while retaining stale-reference refusals.
 - Restrict location masking to recognized compound names so capitalized compliance predicates remain visible.
 - Refuse comma-separated fit clauses and text after a question mark while preserving bounded exclusions and supported noun phrases.
 - Refuse auxiliary-led requests addressed to the reader; keep direct company capability questions supported.
