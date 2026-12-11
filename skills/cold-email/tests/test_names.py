@@ -520,5 +520,83 @@ class ReviewRegressions(unittest.TestCase):
             self.assertEqual([p.name for p in Path(tmp).iterdir()], ["list.jsonl"])
 
 
+
+class ThirdReviewRegressions(unittest.TestCase):
+    def test_hyphenated_roles_hold_but_given_names_survive(self):
+        for raw in ("Co-Founder", "CO-FOUNDER", "co-founder", "Sales-Team", "Vice-President"):
+            with self.subTest(raw=raw):
+                self.assertEqual(first(raw)[1], HOLD)
+                result = run(["--stdin", "--json"], stdin=json.dumps(
+                    dict(email="a@b.example", first_name=raw)))
+                self.assertEqual(result.returncode, 1, result.stderr)
+        for raw in ("Jean-Luc", "JEAN-LUC", "jean-luc"):
+            self.assertEqual(first(raw), ("Jean-Luc", OK, ""))
+
+    def test_combining_marks_in_letter_sequences(self):
+        self.assertEqual(first("JOSE\u0301"), ("José", OK, ""))
+        self.assertEqual(first("JOSE\u0301"), first("JOSÉ"))
+        self.assertEqual(first("दीपक"), ("दीपक", OK, ""))
+        self.assertEqual(first("Jose\u0301-Luc"), ("José-Luc", OK, ""))
+        for raw in ("\u0301Jose", "Jean-\u0301Luc", "Jane \u0301Quill", "J.", "Jane★", "Jane2", "Jean--Luc", "O''Neil"):
+            with self.subTest(raw=raw):
+                self.assertEqual(first(raw)[1], HOLD)
+
+    def test_suffixes_across_punctuation_boundaries(self):
+        for raw in ("Acme,Inc.", "Acme,Ltd.", "Acme S. A.", "Acme S.A.",
+                    "Acme,L.L.C.", "Acme,Inc.,Ltd.", "Acme B. V."):
+            with self.subTest(raw=raw):
+                self.assertEqual(company(raw), ("Acme", OK, ""))
+        for raw in ("AcmeInc", "AcmeLtd", "Rosa", "Smith & Co", "Smith and Co", "Acme,Widgets", "Quill Bros.", "Acme R.O.S.A.", "Smith & C. O."):
+            with self.subTest(raw=raw):
+                self.assertEqual(company(raw), (raw, OK, ""))
+
+        self.assertEqual(company("The,Limited")[1], HOLD)
+
+    def test_colliding_json_keys_are_sanitized_before_writing(self):
+        for other in (" EMAIL ", "email"):
+            # Hand-built JSON object keeps an exact duplicate key for decoder coverage.
+            payload = ('{"email":"' + CANARY + '","' + other +
+                       '":"replacement@b.example","first_name":"Jane"}')
+            with self.subTest(other=other), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "list.jsonl"
+                path.write_text(payload, encoding="utf-8")
+                self.assert_bad(run(["--file", str(path), "--write"]))
+                self.assertFalse(path.with_name("list.names.jsonl").exists())
+                self.assert_bad(run(["--stdin"], stdin=payload))
+
+    def test_colliding_native_headers_are_sanitized_before_rows(self):
+        row = {"email": CANARY, " EMAIL ": "replacement@b.example", "first_name": "Jane"}
+        for header in (list(row), ["email", "email", "first_name"]):
+            with self.subTest(header=header):
+                self.assert_bad(run_native("clean_names.py", ["--file", "private.csv"], [row], header))
+        # All columns must be checked, even ones the cleaner does not use.
+        row = dict(email="a@b.example", first_name="Jane", note=CANARY, **{" NOTE ": CANARY})
+        self.assert_bad(run_native("clean_names.py", ["--file", "private.csv"], [row]))
+        self.assert_bad(run(["--stdin"], stdin=json.dumps(row)))
+
+    def test_person_markers_after_suffix_removal(self):
+        for raw in ("Dr. Jane Quill, Inc.", "Jane Quill PhD LLC", "Dr. Jane Quill,Inc.",
+                    "Jane Quill PhD,Ltd."):
+            with self.subTest(raw=raw):
+                self.assertEqual(company(raw)[1], HOLD)
+        self.assertEqual(company("Jane Quill Foods LLC"), ("Jane Quill Foods", OK, ""))
+
+    def test_each_apostrophe_component_gets_casing_and_uncertainty(self):
+        for raw in ("D'MACDONALD", "D’MACDONALD", "O’D'MACKENZIE"):
+            with self.subTest(raw=raw):
+                self.assertEqual(first(raw)[1], HOLD)
+                self.assertEqual(company(raw + " FOODS")[1], HOLD)
+        self.assertEqual(company("O’NEIL'S FOODS"), ("O’Neil's Foods", OK, ""))
+        self.assertEqual(company("O'NEIL’S FOODS"), ("O'Neil’s Foods", OK, ""))
+        self.assertEqual(first("O’D'ANGELO"), ("O’D'Angelo", OK, ""))
+        self.assertEqual(first("D'MacDonald"), ("D'MacDonald", OK, ""))
+
+    def assert_bad(self, result):
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertNotIn(CANARY, result.stdout + result.stderr)
+        self.assertNotIn("Traceback", result.stdout + result.stderr)
+        self.assertEqual(result.stdout, "")
+
+
 if __name__ == "__main__":
     unittest.main()

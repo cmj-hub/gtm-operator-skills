@@ -46,6 +46,7 @@ import os
 import re
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -86,7 +87,14 @@ LEGAL_SUFFIXES = {
     "pty", "pte", "pvt", "sdn", "bhd", "oy", "ab", "kg", "kk", "ulc",
 }
 
-NAME_CHARS = re.compile(r"^[^\W\d_]+(?:['’\-][^\W\d_]+)*$")
+# Match only complete trailing suffixes, including dotted letters separated by
+# spaces. A word boundary prevents removing suffixes embedded in real words.
+LEGAL_SUFFIX_RE = re.compile(
+    r"(?<![\w'’\-.])(?:" + "|".join(
+        re.escape(k) + r"\.?|" + r"\.\s*".join(k) + r"\.?"
+        for k in sorted(LEGAL_SUFFIXES, key=lambda k: (-len(k), k))
+    ) + r")[.,;()\s]*$", re.IGNORECASE)
+
 DOMAIN_RE = re.compile(r"^(?:https?://)?(?:www\.)?[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:[/?#]\S*)?$",
                        re.IGNORECASE)
 TAGLINE_RE = re.compile(r"\s*\|\s*|\s+[-–—]\s+|\s*:\s+|:$")
@@ -135,6 +143,19 @@ def read_stdin_text() -> str:
     return ""  # unreachable
 
 
+def normalized_headers(keys: List[str]) -> List[str]:
+    header = [k.strip().lower() for k in keys]
+    if len(header) != len(set(header)):
+        fail_input("duplicate normalized column names")
+    return header
+
+
+def json_object(pairs: list) -> dict:
+    # Decode pairs before a dict can erase an exact duplicate JSON key.
+    header = normalized_headers([k for k, _ in pairs])
+    return dict(zip(header, (v for _, v in pairs)))
+
+
 def load_rows(path: Optional[Path], text: Optional[str] = None) -> Tuple[List[Dict[str, str]], List[str]]:
     """Return (rows, header). Keys are lower-cased. With `text` (stdin), JSONL is
     detected by a leading '{'."""
@@ -150,7 +171,7 @@ def load_rows(path: Optional[Path], text: Optional[str] = None) -> Tuple[List[Di
             if not line.strip():
                 continue
             try:
-                obj = json.loads(line)
+                obj = json.loads(line, object_pairs_hook=json_object)
             except (ValueError, RecursionError):
                 fail_input(f"line {n}: bad JSON")
             if not isinstance(obj, dict):
@@ -169,7 +190,7 @@ def load_rows(path: Optional[Path], text: Optional[str] = None) -> Tuple[List[Di
     reader = csv.DictReader(io.StringIO(text))
     if not reader.fieldnames:
         fail_input("CSV has no header row")
-    header = [h.strip().lower() for h in reader.fieldnames]
+    header = normalized_headers(reader.fieldnames)
     rows = []
     for raw in reader:
         row = {}
@@ -215,19 +236,32 @@ def is_postnominal_part(part: str) -> bool:
 def title_token(token: str) -> Optional[str]:
     """Normal case for a single-case name token; None when the casing is a guess."""
     out = []
-    for part in token.split("-"):
-        low = part.lower()
-        if low.startswith("mac") and len(low) >= 6:
+    for piece in re.split(r"([-’'])", token.lower()):
+        if piece in ("-", "’", "'"):
+            out.append(piece)
+        elif piece.startswith("mac") and len(piece) >= 6:
             return None  # MacDonald or Mackenzie: the source does not say
-        pieces = []
-        for piece in low.split("'") if "'" in low else low.split("’"):
-            if piece.startswith("mc") and len(piece) > 3:
-                pieces.append("Mc" + piece[2:].capitalize())
-            else:
-                pieces.append(piece.capitalize())
-        sep = "'" if "'" in low else "’"
-        out.append(sep.join(pieces))
-    return "-".join(out)
+        elif piece.startswith("mc") and len(piece) > 3:
+            out.append("Mc" + piece[2:].capitalize())
+        else:
+            out.append(piece.capitalize())
+    return "".join(out)
+
+
+def valid_name_letters(text: str, separators: str) -> bool:
+    """Marks extend a letter sequence; they cannot start one after a separator."""
+    in_letters = False
+    for char in text:
+        if char.isalpha():
+            in_letters = True
+        elif unicodedata.category(char).startswith("M"):
+            if not in_letters:
+                return False
+        elif char in separators:
+            in_letters = False
+        else:
+            return False
+    return bool(text) and in_letters
 
 
 # ----------------------------------------------------------------------------
@@ -235,16 +269,16 @@ def title_token(token: str) -> Optional[str]:
 # ----------------------------------------------------------------------------
 
 def clean_first_name(raw: str, last_name: str = "") -> Result:
-    text = " ".join((raw or "").split())
+    text = unicodedata.normalize("NFC", " ".join((raw or "").split()))
     if not text:
         return hold("empty")
     if text.lower() in FIRST_PLACEHOLDERS:
         return hold("placeholder, not a name")
-    if any(not (c.isalpha() or c in " .,'’-") for c in text):
+    if not valid_name_letters(text.strip(" .,'’-"), " .,'’-"):
         return hold("digits or symbols in the name")
 
     # Inspect the entire field before choosing a comma component.
-    if any(key_of(t) in ROLE_WORDS for t in text.replace(",", " ").split()):
+    if any(key_of(t) in ROLE_WORDS for t in re.split(r"[\s,\-]+", text)):
         return hold("a role or company in the name field")
     last = " ".join((last_name or "").split()).lower()
     parts = [p.strip() for p in text.split(",")]
@@ -286,7 +320,7 @@ def clean_first_name(raw: str, last_name: str = "") -> Result:
         return hold("first word matches the last name column, order unclear")
     if len(words) > 1 and given.lower() in PARTICLES and not (last and " ".join(words[1:]).lower() == last):
         return hold("starts with a name particle, so the given name is unclear")
-    if not NAME_CHARS.match(given):
+    if not all(valid_name_letters(p, "") for p in re.split(r"['’\-]", given)):
         return hold("digits or symbols in the name")
 
     if is_single_case(given):
@@ -325,24 +359,16 @@ def person_key(first: str, last: str) -> List[str]:
 
 
 def strip_legal_suffixes(words: List[str]) -> List[str]:
-    words = list(words)
-    while words:
-        words[-1] = words[-1].rstrip(",;")
-        if not words[-1]:
-            words.pop()
-            continue
-        k = key_of(words[-1])
-        if k == "":
-            words.pop()  # a stray "," or "." left behind
-        elif k in LEGAL_SUFFIXES:
-            if k == "co" and len(words) > 1 and words[-2].lower() in ("&", "and"):
-                break  # "Smith & Co" is the name, not a suffix
-            words.pop()
-        else:
+    text = re.sub(r"(?:^|\s)[.,;]+$", "", " ".join(words)).rstrip(",; ")
+    while text:
+        match = LEGAL_SUFFIX_RE.search(text)
+        if not match:
             break
-    if words:
-        words[-1] = words[-1].rstrip(",;:-")
-    return words
+        prefix = text[:match.start()].rstrip(",; .(")
+        if re.sub(r"[^a-z]", "", match.group().lower()) == "co" and re.search(r"(?:^|\s)(?:&|and)$", prefix, re.I):
+            break  # "Smith & Co" is the name, not a suffix
+        text = prefix
+    return text.rstrip(",;:-").split()
 
 
 def is_acronym(token: str, acronym_max: int) -> bool:
@@ -392,11 +418,16 @@ def clean_company(raw: str, first_name: str = "", last_name: str = "",
     if 1 < len(words) <= 4 and post_key(words[-1]) in POSTNOMINALS:
         return hold("looks like a person's name (credential)")
 
-    original_word_count = len(words)
+    before_suffixes = " ".join(words)
     words = strip_legal_suffixes(words)
+    keys = [key_of(t) for t in words]
+    if 1 < len(words) <= 3 and keys[0] in HONORIFICS:
+        return hold("looks like a person's name (title)")
+    if 1 < len(words) <= 4 and post_key(words[-1]) in POSTNOMINALS:
+        return hold("looks like a person's name (credential)")
     if not words:
         return hold("empty after removing the legal suffix")
-    if len(words) < original_word_count and all(key_of(t) in SMALL_WORDS for t in words):
+    if " ".join(words) != before_suffixes and all(key_of(t) in SMALL_WORDS for t in words):
         return hold("only function words after removing the legal suffix")
     name = " ".join(words).strip()
     if not name:

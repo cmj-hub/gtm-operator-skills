@@ -3,6 +3,12 @@
 ## Unreleased: name cleaning
 
 ### Fixed
+- Hyphenated roles hold while hyphenated given names remain supported.
+- Name cleaning normalizes canonical Unicode accents and accepts combining marks within letter sequences.
+- Legal suffix removal handles unspaced commas and spaced dotted letters without removing word substrings.
+- Duplicate normalized headers and JSON keys exit 2 before reporting or writing any row.
+- Person title and credential checks run again after company suffix removal.
+- Mixed apostrophe styles preserve separators and apply casing and Mac uncertainty checks to every component.
 - Company casing preserves Mc, straight and curly apostrophe prefixes, possessives and hyphens; uncertain Mac casing holds for review.
 - Own-name company holds normalize contact titles, credentials and full-name formats without duplicating a supplied surname.
 - Interior comma-separated credentials no longer conceal ambiguous name order. Trailing credentials remain supported.
