@@ -1,6 +1,6 @@
 # List — score and clean an existing send list
 
-Scores a send list the operator already has (CSV or JSONL) across 6 axes, names the rows to remove, and says what to change. Run before any campaign: bad lists kill reply rates more than bad copy. Choosing who to contact is the prospect-list pack (`/prospect-list:who-to-contact`), not this mode.
+Scores a send list the operator already has (CSV or JSONL) across 6 axes, names the rows to remove, and says what to change. A second step cleans the `first_name` and `company` merge fields so the email reads like a person wrote it (see Clean the names). Run before any campaign: bad lists kill reply rates more than bad copy. Choosing who to contact is the prospect-list pack (`/prospect-list:who-to-contact`), not this mode.
 
 ## Contents
 
@@ -9,6 +9,7 @@ Scores a send list the operator already has (CSV or JSONL) across 6 axes, names 
 - Scoring (6 axes, 100 total)
 - Output
 - What gets flagged automatically
+- Clean the names
 - Implementation
 - References
 
@@ -144,6 +145,40 @@ Smartlead / Instantly / etc.
 - Out-of-stage rows are a warning, not an automatic removal
 - Out-of-stage rows flagged
 
+## Clean the names
+
+"Hi DR MATTHEW," and "the team at ACME HOLDINGS, LLC" read as a mail merge. After the list is scored, and before the first touch is written, run `clean_names.py` on the same file. It is a separate script from `score_list.py` because it does not score or remove rows: it fixes two columns and holds what it cannot fix.
+
+```bash
+python3 ${CLAUDE_PLUGIN_ROOT}/scripts/clean_names.py --file gtm/send-list.csv --json
+# --write adds gtm/send-list.names.jsonl: your fields plus first_name_clean, company_clean, name_status
+# --acronym-max 4 keeps ALL CAPS company words of up to 4 letters as acronyms (default 3)
+```
+
+It reads `first_name` and `company` when those columns exist, and uses `last_name` only as a clue. Every row gets the original, the cleaned value, and `ok` or `hold` with a reason. The email address and original field whitespace are preserved exactly. JSONL values must be strings or null; null becomes an empty field. Other value types and invalid Unicode are bad input (exit 2), without echoing the input. Header names are trimmed and lowercased. Duplicate normalized headers or JSON keys are bad input (exit 2) before any row is reported or written, including exact duplicate JSON keys. With `--write`, input columns `first_name_clean`, `company_clean`, `name_status` and `name_hold_reason` are reserved: any collision exits 2 before reporting or writing. Rename existing annotations before writing. The destination must not exist, including as a directory or symlink. A complete file is published only after writing succeeds; failures exit 2 before the success report.
+
+**First name** (rules, in order):
+- Normalizes canonical Unicode equivalents to NFC for cleaning. Combining marks are accepted within letter sequences, including decomposed accents and names such as दीपक. Originals stay unchanged.
+- Strips honorifics (Dr, Mr, Mrs, Ms, Prof, ...) and post-nominals (Jr, Sr, II, III, PhD, MD, MBA, CPA, ...). Supported credentials accept dotted spellings such as M.Sc., B.Sc., R.N. and P.E.; "Jane Quill, M.Sc." gives "Jane" when `last_name` confirms "Quill". Internal dots in personal suffixes stay distinct: J.R. is initials, not Jr.
+- Takes the given name when every extra word is accounted for by an exact `last_name` match or a recognized trailing credential or generational suffix. Without a separate surname, unconfirmed surname or middle words hold, including "Mary Ann Smith". Reads "Last, First" ("Smith, John" gives "John"). Checks every comma component with the company legal-suffix matcher, including dotted suffixes, and checks the whole field for roles and company words, including hyphenated components such as "Co-Founder" and "Sales-Team", before choosing a comma component. An exact matching `last_name` exempts surname tokens in a supported surname position, so "John Sales" with `last_name` "Sales" gives "John". Roles elsewhere and company legal suffixes still hold; without surname confirmation, role words still hold. Given names such as "Jean-Luc" stay supported. A title before the comma conflicts with that order and holds unless `last_name` confirms the surname after the comma. Only trailing comma-separated credentials are removed: "Smith, John, PhD" gives "John", but "John, Jr., Smith" holds because its order is unclear.
+- With a non-empty separate `last_name`, two name-shaped given words, plus any particles between them, are kept as the whole compound given name (maximum default 2 given words, settable with `--compound-max-words`; a third word such as "Mary Ann Smithson" holds). "Mary Ann" with surname "Smith", "Anna Maria" with "Rossi", "Jose Luis" with "Garcia" and "Maria del Carmen" with "Quill" stay whole. Titles, credentials and generational suffixes are stripped first, then an exact confirmed surname tail is removed before applying the compound rules. "Mary Ann Smith" with `last_name` "Smith" gives "Mary Ann". Each word must contain letters, hyphens or apostrophes; no word may equal the surname. Particles such as de, del, della, da, das, do, dos, di, la, le, van, von, der, den, bin, ben, ibn and al stay lowercase only between other words. One single-word role and department vocabulary rejects any compound containing a role word, so "Executive Assistant", "Customer Service" and "Talent Acquisition" hold even with a separate surname. Without a surname, unaccounted extra words still hold, including "Mary Ann". A single given name and a confirmed surname still work. Also holds department phrases "Customer Success", "Human Resources" and "Business Development" before selecting a given name, including case and hyphen variants. The same vocabulary holds standalone role and department labels with or without a surname, including "Finance", "Operations", "Recruiting" and "Procurement". Confirmed surnames remain exempt in supported surname positions.
+- Fixes ALL CAPS and all lower case. Mixed case is left alone ("McDonald", "DeShawn"). Mc, O', D', and hyphenated names are cased by rule. Straight and curly apostrophes can occur together; each component gets the same casing and Mac uncertainty checks.
+- Holds: a bare initial or separated initials such as "J-P" and "J’P" ("Jean-Luc" and "O’Neil" remain supported), a title with no name, a role or company ("Sales Team", "Acme Inc"), digits or symbols, a placeholder (N/A), two cased letters in one case (could be initials; uncased names such as 민수, طه and 李 are kept), a Mac prefix in one case (MacDonald or Mackenzie: the source does not say), a name that starts with a particle ("de la Cruz"), unless an explicit matching `last_name` settles the given name ("Al Smith" with `last_name` "Smith"), and an empty result.
+
+**Company name:**
+- Strips legal suffixes with their punctuation (Inc, LLC, Ltd, Limited, Corp, Corporation, Co, GmbH, AG, SA, SAS, BV, NV, Pty Ltd, PLC, and a few more). Suffixes also match after an unspaced comma ("Acme,Inc.") and across dotted letters ("Acme S. A."). Suffix text inside a word or at the tail of a larger spaced dotted acronym stays, so "Acme R. O. S. A." is not stripped as a legal suffix, while standalone "Acme S. A." loses its suffix. The final punctuation guard still holds a retained dotted acronym ending in a period. Attached or spaced ampersand and plus connectors before Co are normalized and kept, including after removing a further legal suffix: "Smith&Co Ltd" gives "Smith & Co" and "Smith+Co LLC" gives "Smith + Co". "Holdings" and "Group" stay. Holds when stripping leaves only function words, such as "The Limited" becoming "The". Holds if the stripped result has unbalanced parentheses, so "Acme (India Pvt. Ltd.)" needs manual review rather than producing "Acme (India".
+- Drops a tagline after ` | `, ` - ` or `: `. Keeps the first component even when empty, so a tagline alone cannot become the company name.
+- Fixes ALL CAPS only. Mixed case ("QuillWorks") and all lower case are left as the source has them. Unicode words of up to `--acronym-max` letters stay as acronyms. ASCII words with no vowel (HSBC) stay up to twice that limit (default 6 letters); the same flag sets both limits. Longer words and non-ASCII words above the short-acronym limit get normal Unicode case, so "ÉLAN FOODS" becomes "Élan Foods" and "БЕРЕГ ГРУПП" becomes "Берег Групп". Words with a digit or `&` (3M, AT&T) stay as acronyms. A name that is only an acronym stays.
+- Applies the acronym limit separately to hyphen components, retaining the hyphens: "ABC-TECH LLC" becomes "ABC-Tech" and "ACME-USA LLC" becomes "Acme-USA" at the default limit. Uncertain Mac components still hold.
+- Uses the first-name casing rules for company words that need normal case: Mc, O', O’, D' and hyphens are preserved; a Mac prefix with uncertain personal-name casing holds. Ordinary company words "MACHINE" and "MACHINERY" become "Machine" and "Machinery"; personal-name fields keep the Mac hold. Interior punctuation stays while letters are cased, so "ACME (EUROPE) FOODS LLC" becomes "Acme (Europe) Foods". A cleaned company ending in a connector or punctuation holds, including a period, except a balanced closing bracket: "Acme (Europe) LLC" becomes "Acme (Europe)", while "Acme (Europe" holds. Known mixed case stays as supplied.
+- Holds: a bare domain, a name that becomes empty, a placeholder (checked again after tagline and suffix removal), and a person's name (a leading title with any number of name words, or a trailing personal credential at any name length, checked before and after suffix removal, or the contact's own name). The own-name comparison removes titles and credentials on both sides and avoids counting `last_name` twice when `first_name` already contains it, including "Last, First". When `last_name` and a supported given-name token are available, matching given-name and surname endpoints hold even if middle names or initials differ in either field. "Jane A. Quill" holds for Jane Quill, and "Jane Quill" holds for Jane Ann Quill. This conservative company hold still applies when unaccounted middle words hold the greeting itself. Extra words after the surname keep a company such as "Jane Quill Foods" distinct from "Jane Quill".
+- Dotted credentials hold just like undotted ones: "Jane Quill, M.Sc." holds even for a different contact. Company ordinals II, III and IV stay when a legal suffix is removed or a commercial word is present (capital, fund, funds, group, holdings, solutions, technologies, consulting, services, foods, company). "Acme Capital II" stays; "Acme Capital III LLC" becomes "Acme Capital III". Other credentials still hold, and matching the contact's own name still holds.
+- Brands beginning with an honorific remain on hold for a person to review, even when the source is a valid brand name. There is no brand exception list. Fix the merge field by hand or omit it.
+
+Known limits, stated plainly: in an ALL CAPS company name a short real word ("NEW YORK CO") is treated as an acronym, so read the cleaned values before sending. A person's name that carries none of those signs is not detected as one. The script does not know which spelling a company uses on its own site.
+
+Holds print as `- row N (field "original"): reason → fix by hand or drop the merge field`. Exit 1 when any row holds, 0 when none do, 2 on bad input. Every bad-input response ends on stderr with a sanitized `Next:` line directing the operator to check input, arguments and output destination with `--help`. Fix the held rows by hand or drop the merge field for them; never send a held value. Nothing is dropped and nothing is guessed.
+
 ## Implementation
 
 Backed by `score_list.py` (Python 3.8+, stdlib only, no network).
@@ -183,4 +218,5 @@ matter for the decision.
 - `brand-config.json` — ICP, exclusion, role targets, PSP signal anchors
 - [rhythm.md](rhythm.md) — Monday's caller
 - `${CLAUDE_PLUGIN_ROOT}/scripts/score_list.py` — the scorer
+- `${CLAUDE_PLUGIN_ROOT}/scripts/clean_names.py` — the name cleaner
 - Send-volume math: warm-up rows in [deliverability.md](deliverability.md)

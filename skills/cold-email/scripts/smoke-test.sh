@@ -76,6 +76,22 @@ check "list CLI and scoring contracts with native in-memory test data" \
   python3 -m unittest discover -s tests -p test_cli.py
 
 echo ""
+echo "=== clean_names.py ==="
+check "name cleaning rules and CLI contracts with native in-memory test data" \
+  python3 -m unittest discover -s tests -p test_names.py
+set +e
+python3 scripts/clean_names.py --file examples/names.jsonl > /dev/null
+rc=$?
+set -e
+if [ "$rc" -eq 1 ]; then
+  echo "  ✓ example names with holds exit 1"
+  PASSED=$((PASSED + 1))
+else
+  echo "  ✗ names.jsonl should exit 1 (got $rc)"
+  FAILED=$((FAILED + 1))
+fi
+
+echo ""
 echo "=== check_deliverability.py ==="
 # Hit a domain with known-good DNS
 check "DNS resolution against jaymountconsulting.com" \
