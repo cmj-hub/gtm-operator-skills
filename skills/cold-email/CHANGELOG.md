@@ -3,6 +3,10 @@
 ## Unreleased: name cleaning
 
 ### Fixed
+- Company casing preserves Mc, straight and curly apostrophe prefixes, possessives and hyphens; uncertain Mac casing holds for review.
+- Own-name company holds normalize contact titles, credentials and full-name formats without duplicating a supplied surname.
+- Interior comma-separated credentials no longer conceal ambiguous name order. Trailing credentials remain supported.
+- Legal suffix removal holds when only function words remain, including "The Limited".
 - Name cleaner output uses an atomic, exclusive destination and refuses existing files, directories and symlinks. Failed writes leave no partial destination and print no success report.
 - Bad arguments, JSON conversion limits, invalid Unicode, parser failures and I/O errors exit 2 without echoing input or printing a traceback. JSONL cells must be strings or null; null keeps its empty-field behavior.
 - Comma names check the whole field for roles and company words and hold conflicting title/order clues. An explicit matching surname resolves the particle ambiguity in "Al Smith". Uncased short given names are kept.

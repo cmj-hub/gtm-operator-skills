@@ -355,6 +355,53 @@ class BadInput(unittest.TestCase):
 
 
 class ReviewRegressions(unittest.TestCase):
+    def test_company_prefix_casing(self):
+        for raw, want in (("O'NEIL FOODS LLC", "O'Neil Foods"),
+                          ("O’NEIL FOODS LLC", "O’Neil Foods"),
+                          ("D'ANGELO FOODS", "D'Angelo Foods"),
+                          ("MCDONALD SERVICES", "McDonald Services"),
+                          ("O'NEIL'S FOODS", "O'Neil's Foods"),
+                          ("MCKINLEY-QUILL FOODS", "McKinley-Quill Foods")):
+            with self.subTest(raw=raw):
+                self.assertEqual(company(raw), (want, OK, ""))
+        self.assertEqual(company("MACKENZIE FOODS")[1], HOLD)
+        self.assertEqual(company("MacKenzie Foods"), ("MacKenzie Foods", OK, ""))
+
+    def test_contact_formats_cannot_bypass_company_hold(self):
+        for given, surname in (("Dr. Jane", "Quill"), ("Jane", "Quill, PhD"),
+                               ("Quill, Jane", "Quill"), ("Jane Quill", "Quill"),
+                               ("Dr. Jane Quill, Ph.D.", "Quill"),
+                               ("Quill, Dr. Jane, PhD", "Quill, CPA"),
+                               ("Jane Ann Quill", "Quill")):
+            business = "Jane Ann Quill" if "Ann" in given else "Jane Quill"
+            row = dict(email=" Jane@sample.example ", first_name=given,
+                       last_name=surname, company=business)
+            with self.subTest(given=given, surname=surname):
+                result = run(["--stdin", "--json"], stdin=json.dumps(row))
+                self.assertEqual(result.returncode, 1, result.stderr)
+                item = json.loads(result.stdout)["results"][0]
+                self.assertEqual(item["company"]["status"], HOLD)
+                self.assertEqual(item["company"]["cleaned"], "")
+                self.assertIn("contact's own", item["company"]["reason"])
+                self.assertEqual(item["email"], row["email"])
+                self.assertEqual(company("Jane Quill Foods", given, surname),
+                                 ("Jane Quill Foods", OK, ""))
+
+    def test_interior_credentials_do_not_settle_comma_order(self):
+        for raw in ("John, Jr., Smith", "John, PhD, Smith", "John, MBA CPA, Smith"):
+            with self.subTest(raw=raw):
+                self.assertEqual(first(raw)[1], HOLD)
+        for raw in ("Smith, John, PhD", "Smith, John, MBA, CPA", "John Smith, PhD"):
+            with self.subTest(raw=raw):
+                self.assertEqual(first(raw), ("John", OK, ""))
+
+    def test_suffix_removal_cannot_leave_only_function_words(self):
+        for raw in ("The Limited", "THE LIMITED", "The LLC", "The and Limited LLC",
+                    "The Limited | tagline"):
+            with self.subTest(raw=raw):
+                self.assertEqual(company(raw)[1], HOLD)
+        self.assertEqual(company("The Quill Limited"), ("The Quill", OK, ""))
+
     def test_comma_order_clues_and_full_field_roles(self):
         for raw in ("Dr. John, Smith", "Sales Team, John", "JOHN LLC, Jane"):
             with self.subTest(raw=raw):

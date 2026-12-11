@@ -249,7 +249,10 @@ def clean_first_name(raw: str, last_name: str = "") -> Result:
     last = " ".join((last_name or "").split()).lower()
     parts = [p.strip() for p in text.split(",")]
     parts = [p for p in parts if p]
-    parts = parts[:1] + [p for p in parts[1:] if not is_postnominal_part(p)]
+    # Only trailing credential components are safe to discard. An interior
+    # credential must not turn an unclear three-part name into "Last, First".
+    while len(parts) > 1 and is_postnominal_part(parts[-1]):
+        parts.pop()
     if not parts:
         return hold("empty after removing titles")
     if len(parts) > 2:
@@ -309,7 +312,16 @@ def looks_like_domain(text: str) -> bool:
 
 
 def person_key(first: str, last: str) -> List[str]:
-    return [t for t in (first + " " + last).lower().replace(",", " ").split() if t]
+    def tokens(text: str) -> List[str]:
+        return [k for k in (key_of(t) for t in text.replace(",", " ").split())
+                if k and k not in HONORIFICS and k not in POSTNOMINALS]
+
+    given, surname = tokens(first), tokens(last)
+    # A full first-name field can already contain the surname, at either end
+    # for the supported "First Last" and "Last, First" formats.
+    if surname and (given[:len(surname)] == surname or given[-len(surname):] == surname):
+        return given
+    return given + surname
 
 
 def strip_legal_suffixes(words: List[str]) -> List[str]:
@@ -344,7 +356,7 @@ def is_acronym(token: str, acronym_max: int) -> bool:
     return len(letters) <= 6 and not (set(letters) & VOWELS)
 
 
-def fix_all_caps(words: List[str], acronym_max: int) -> List[str]:
+def fix_all_caps(words: List[str], acronym_max: int) -> Optional[List[str]]:
     out = []
     for i, tok in enumerate(words):
         low = key_of(tok)
@@ -353,8 +365,10 @@ def fix_all_caps(words: List[str], acronym_max: int) -> List[str]:
         elif low in SMALL_WORDS and i > 0:
             out.append(tok.lower())
         else:
-            out.append("-".join(p.capitalize() for p in tok.split("-")).replace("'S", "'s")
-                       if "-" in tok or "'" in tok else tok.capitalize())
+            fixed = title_token(tok)
+            if fixed is None:
+                return None
+            out.append(re.sub(r"(['’])S$", r"\1s", fixed))
     return out
 
 
@@ -378,9 +392,12 @@ def clean_company(raw: str, first_name: str = "", last_name: str = "",
     if 1 < len(words) <= 4 and post_key(words[-1]) in POSTNOMINALS:
         return hold("looks like a person's name (credential)")
 
+    original_word_count = len(words)
     words = strip_legal_suffixes(words)
     if not words:
         return hold("empty after removing the legal suffix")
+    if len(words) < original_word_count and all(key_of(t) in SMALL_WORDS for t in words):
+        return hold("only function words after removing the legal suffix")
     name = " ".join(words).strip()
     if not name:
         return hold("empty after removing the legal suffix or punctuation")
@@ -391,14 +408,16 @@ def clean_company(raw: str, first_name: str = "", last_name: str = "",
 
     contact = person_key(first_name, last_name)
     if len(contact) >= 2:
-        bare = [k for k in (key_of(t) for t in name.replace(",", " ").split())
-                if k and k not in POSTNOMINALS and k not in HONORIFICS]
+        bare = person_key(name, "")
         if sorted(bare) == sorted(contact):
             return hold("looks like a person's name (the contact's own)")
 
     letters = [c for c in name if c.isalpha()]
     if letters and all(c.isupper() for c in letters):
-        name = " ".join(fix_all_caps(name.split(), acronym_max))
+        fixed = fix_all_caps(name.split(), acronym_max)
+        if fixed is None:
+            return hold("not sure of the casing (Mac prefix)")
+        name = " ".join(fixed)
     return ok(name)
 
 
