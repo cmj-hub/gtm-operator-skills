@@ -34,7 +34,7 @@ A role with specific language.
 - **Near-miss:** a posting that is only a title and a list of generic traits ("self-starter", "team player"), or a posting with no date. Nothing in it is quotable, so nothing in the email can be specific.
 - **Where it appears:** the company's own careers page; a job board; a careers feed; an applicant-tracking page the company hosts.
 - **Capture:** the posting URL and the posted date (use the "posted" or "updated" date the page shows, not the day you looked).
-- **Fields to record:** `role` (the title as posted); `quote` (at least 4 words copied from the posting that show what the role owns).
+- **Fields to record:** `role` (the title as posted); `quote` (words copied from the posting that show what the role owns). The minimum defaults to 4 words; set `min_quote_words` to a positive whole number to change it, for example 3 for "Own lead routing".
 - **Staleness default:** 30 days. Open roles get filled or pulled.
 - **Copy shape:** `Saw your <role> posting on <date>: "<quote>".`
 - **Trap:** reading the posting as proof of a problem. A posting shows a role they want filled, not why. Quote what it says and stop there.
@@ -64,15 +64,15 @@ A person new in a role.
 - **Capture:** the announcement URL and its date.
 - **Fields to record:** `person`, `role`, `start_date` (ISO `YYYY-MM-DD`). A start date still in the future is fine.
 - **Staleness default:** 60 days, checked on both `date` and `start_date`.
-- **Copy shape:** `Saw <person> step into <role> on <date>.` Add a quoted line only if the source gives one.
-- **Trap:** writing as if you know what the person plans to do in the role. The announcement says they started. Nothing else.
+- **Copy shape:** `Saw the announcement on <date> naming <person> as <role>.` Add a quoted line only if the source gives one.
+- **Trap:** writing as if you know what the person plans to do in the role. An announcement may name a future start. Do not say they have started unless the source and `start_date` support it.
 
 ## hiring_surge
 
 Several roles in one department.
 
 - **Counts:** a count of separate, dated postings in one department, all inside a window you name. The count must come from postings you list, each with its own URL and date.
-- **Near-miss:** a careers page that says "we are hiring" with no list; a headcount you read from a profile page; one posting repeated on several boards. Duplicate URLs count once, ignoring fragments and hostname case. Path and query case stay distinct. Conflicting dates for the same URL are refused in any list order; check the source and list one consistent date per posting. Different source URLs can still describe the same posting; check these manually and list that posting only once.
+- **Near-miss:** a careers page that says "we are hiring" with no list; a headcount you read from a profile page; one posting repeated on several boards. Duplicate URLs count once, ignoring fragments, hostname case, default ports (80 for http, 443 for https, including leading zeros), and path dot segments (`/./` and `/../`). Non-default ports, repeated slashes, and path and query case stay distinct. Conflicting dates for the same URL are refused in any list order; check the source and list one consistent date per posting. Different source URLs can still describe the same posting; check these manually and list that posting only once.
 - **Where it appears:** the company's own careers page; job boards; a careers feed.
 - **Capture:** the careers page URL as `url`, the date of the newest posting inside `window_days` as `date`, and every posting's URL and date in `postings`.
 - **Fields to record:** `department`; `count`; `window_days` (a whole number from 1 to 90); `postings` (a list of objects, each with `url` and `date`). Optional `min_count`: the fewest postings you call a surge. The default is 3, and it is a default, not a rule.
@@ -129,7 +129,7 @@ A post by the company or its leader.
 - **Near-miss:** a reshare with no comment; a post you can only see while logged in; a post by an employee who is not a leader and does not speak for the company.
 - **Where it appears:** the company's blog or news page; a social platform's public post page; a newsletter archive page; a talk or podcast page with a dated write-up.
 - **Capture:** the post's own URL (not the profile page) and its publish date.
-- **Fields to record:** `author` (who wrote it, and their role if the page gives it); `quote` (at least 4 words copied from the post).
+- **Fields to record:** `author` (who wrote it, and their role if the page gives it); `quote` (words copied from the post). The minimum defaults to 4 words; set `min_quote_words` to a positive whole number to change it.
 - **Staleness default:** 14 days. Posts age fast.
 - **Copy shape:** `Saw your post on <date>: "<quote>".`
 - **Trap:** quoting the post back in a way that flatters. State what it said, plainly, and say what you can add. Do not praise it.

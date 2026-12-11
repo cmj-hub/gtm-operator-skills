@@ -3,6 +3,9 @@
 ## Unreleased: signal recipes
 
 ### Fixed
+- Equivalent posting URLs with default ports or path dot segments count once; conflicting dates across these aliases are refused.
+- Quote minimums for job postings and posts default to 4 words and can be set with `min_quote_words`.
+- New-role copy uses the announcement date without implying that a future appointment has already started.
 - Hiring surge URL deduplication ignores hostname case while preserving path and query case. Conflicting dates for the same posting URL are refused regardless of list order, including fragment and hostname variants.
 - Hiring surges require `date` to match the newest counted posting inside `window_days`. URL fragments no longer inflate the count; duplicates across different sources require a manual check.
 - Malformed base and posting URLs produce sanitized refusals. JSON integers beyond the parser limit produce sanitized bad-input errors.

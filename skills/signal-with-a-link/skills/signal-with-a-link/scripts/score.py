@@ -26,7 +26,7 @@ import re
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 
 MAX_INPUT_BYTES = 2_000_000
@@ -220,6 +220,43 @@ def resolve_max_age(data: dict, signal_type: str | None) -> tuple[int, list[str]
     return value, []
 
 
+def posting_identity(link: str) -> str:
+    """Normalize URL syntax without folding meaningful path or query case."""
+    parsed = urlsplit(link)
+    userinfo, separator, host_port = parsed.netloc.rpartition("@")
+    host_port = host_port.lower()
+    # Reading port also rejects malformed or out-of-range ports.
+    port = parsed.port
+    if port == {"http": 80, "https": 443}[parsed.scheme]:
+        host_port = host_port.rsplit(":", 1)[0]
+    elif port is not None:
+        host_port = host_port.rsplit(":", 1)[0] + ":" + str(port)
+    # Remove dot segments as in RFC 3986 section 5.2.4. Preserve repeated
+    # slashes and trailing slashes, which can identify different resources.
+    remaining = parsed.path
+    path = ""
+    while remaining:
+        if remaining.startswith("../"):
+            remaining = remaining[3:]
+        elif remaining.startswith("./"):
+            remaining = remaining[2:]
+        elif remaining.startswith("/./") or remaining == "/.":
+            remaining = "/" + remaining[3:]
+        elif remaining.startswith("/../") or remaining == "/..":
+            remaining = "/" + remaining[4:]
+            path = path.rsplit("/", 1)[0]
+        elif remaining in (".", ".."):
+            remaining = ""
+        else:
+            end = remaining.find("/", 1 if remaining.startswith("/") else 0)
+            if end < 0:
+                end = len(remaining)
+            path += remaining[:end]
+            remaining = remaining[end:]
+    return parsed._replace(netloc=userinfo + separator + host_port,
+                           path=path, fragment="").geturl()
+
+
 def surge_problems(data: dict, as_of: date, fields: dict) -> list[str]:
     reasons: list[str] = []
     count = None
@@ -255,12 +292,11 @@ def surge_problems(data: dict, as_of: date, fields: dict) -> list[str]:
             if when is None or not url_ok(link):
                 postings_ok = False
                 continue
-            parsed = urlparse(link)
-            # Preserve user info, path and query case. Only the host is
-            # case-insensitive; fragments do not identify separate postings.
-            userinfo, separator, host_port = parsed.netloc.rpartition("@")
-            netloc = userinfo + separator + host_port.lower()
-            identity = parsed._replace(netloc=netloc, fragment="").geturl()
+            try:
+                identity = posting_identity(link)
+            except ValueError:
+                postings_ok = False
+                continue
             if identity in dated and dated[identity] != when:
                 conflicting_dates = True
             dated.setdefault(identity, when)
@@ -320,8 +356,19 @@ def typed_problems(
             fields[name] = nonempty_text(raw)
 
     quote = fields.get("quote")
-    if quote and signal_type in QUOTE_TYPES and len(quote.split()) < MIN_QUOTE_WORDS:
-        reasons.append(f"quote is under {MIN_QUOTE_WORDS} words; copy the source's own words")
+    if signal_type in QUOTE_TYPES:
+        minimum = data.get("min_quote_words", MIN_QUOTE_WORDS)
+        if isinstance(minimum, bool) or not isinstance(minimum, int) or minimum < 1:
+            reasons.append(
+                "min_quote_words is not a positive whole number; fix it or drop it to use the default"
+            )
+        elif quote and len(quote.split()) < minimum:
+            # Do not interpolate an unbounded input integer into a refusal.
+            label = "4 words" if minimum == MIN_QUOTE_WORDS else "the configured minimum"
+            reasons.append(
+                f"quote is under {label}; copy the source's own words "
+                "or set min_quote_words (default 4)"
+            )
 
     start = fields.get("start_date")
     if signal_type == "new_in_role" and start:

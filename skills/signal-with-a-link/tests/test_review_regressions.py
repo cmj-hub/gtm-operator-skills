@@ -142,3 +142,104 @@ class ReviewRegressions(unittest.TestCase):
         sources = next(line for line in section.splitlines() if line.startswith('- **Where it appears:**'))
         self.assertNotIn("a customer's own announcement", sources)
         self.assertIn("prospect's own", sources)
+
+
+    def test_equivalent_posting_urls_count_once(self):
+        groups = (
+            ('https://careers.example/jobs/1',
+             'https://careers.example:443/jobs/1',
+             'https://careers.example:0443/jobs/1'),
+            ('http://careers.example/jobs/1',
+             'http://careers.example:80/jobs/1',
+             'http://careers.example:080/jobs/1'),
+            ('https://careers.example/jobs/1',
+             'https://careers.example/jobs/./1',
+             'https://careers.example/jobs/a/../1'),
+        )
+        for urls in groups:
+            for output in ([], ['--json']):
+                with self.subTest(urls=urls, output=output):
+                    obj = dict(TYPED['hiring_surge'], date='2026-10-08', count=3)
+                    obj['postings'] = [dict(url=url, date=obj['date']) for url in urls]
+                    result = score(obj, *output)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn('but only 1 of the listed postings', result.stdout)
+
+    def test_equivalent_posting_aliases_with_conflicting_dates_refuse(self):
+        for alias in ('https://careers.example:0443/jobs/1',
+                      'https://careers.example/jobs/./1',
+                      'https://careers.example/jobs/a/../1'):
+            for reverse in (False, True):
+                with self.subTest(alias=alias, reverse=reverse):
+                    obj = dict(TYPED['hiring_surge'], count=1, min_count=1)
+                    postings = [dict(url='https://careers.example/jobs/1', date=obj['date']),
+                                dict(url=alias, date='2026-10-01')]
+                    obj['postings'] = postings[::-1] if reverse else postings
+                    result = score(obj)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn('conflicting dates', result.stdout)
+
+    def test_quote_minimum_is_settable_for_both_quote_types(self):
+        for kind in ('job_posting', 'post'):
+            for output in ([], ['--json']):
+                with self.subTest(kind=kind, output=output):
+                    obj = dict(TYPED[kind], quote='Own lead routing')
+                    self.assertEqual(score(obj, *output).returncode, 1)
+                    result = score(dict(obj, min_quote_words=3), *output)
+                    self.assertEqual(result.returncode, 0, result.stdout)
+                    self.assertEqual(score(dict(obj, min_quote_words=5), *output).returncode, 1)
+
+    def test_invalid_quote_minimum_is_sanitized(self):
+        for value in (True, 0, -1, 3.5, 'ROUND3_CANARY', [], {}):
+            for output in ([], ['--json']):
+                with self.subTest(value=value, output=output):
+                    result = score(dict(TYPED['job_posting'], min_quote_words=value), *output)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn('min_quote_words', result.stdout)
+                    self.assertNotIn('ROUND3_CANARY', result.stdout + result.stderr)
+                    self.assertNotIn('Traceback', result.stdout + result.stderr)
+                    if not output:
+                        self.assertIn(' → ', result.stdout)
+                        self.assertTrue(result.stdout.splitlines()[-1].startswith('Next:'))
+
+    def test_new_role_copy_uses_announcement_date_for_future_start(self):
+        obj = dict(TYPED['new_in_role'], date='2026-10-01', start_date='2026-11-01')
+        result = score(obj)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        text = (SKILL / 'references' / 'recipes.md').read_text()
+        section = text.split('## new_in_role', 1)[1].split('\n## ', 1)[0]
+        copy = next(line for line in section.splitlines() if line.startswith('- **Copy shape:**'))
+        self.assertIn('Saw the announcement on <date> naming <person> as <role>', copy)
+        trap = next(line for line in section.splitlines() if line.startswith('- **Trap:**'))
+        self.assertIn('future', trap)
+        self.assertNotIn('The announcement says they started.', trap)
+
+
+    def test_url_normalization_preserves_distinct_resources(self):
+        obj = dict(TYPED['hiring_surge'], date='2026-10-08', count=3)
+        groups = (
+            ('/jobs/1', '/jobs//1', '/jobs/1/'),
+            ('/jobs/1?role=A', '/jobs/1?role=a', '/Jobs/1?role=A'),
+        )
+        urls = [['https://careers.example' + path for path in paths] for paths in groups]
+        urls.append(['https://careers.example/jobs/1',
+                     'https://careers.example:444/jobs/1',
+                     'http://careers.example/jobs/1'])
+        for group in urls:
+            with self.subTest(urls=group):
+                postings = [dict(url=url, date=obj['date']) for url in group]
+                result = score(dict(obj, postings=postings), '--json')
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertEqual(json.loads(result.stdout)['fields']['postings_counted'], 3)
+
+    def test_invalid_posting_ports_are_sanitized(self):
+        for port in ('ROUND3_CANARY', '999999', '-1'):
+            with self.subTest(port=port):
+                obj = dict(TYPED['hiring_surge'])
+                obj['postings'] = [dict(url='https://careers.example:' + port + '/job',
+                                        date=obj['date'])]
+                result = score(obj)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertNotIn('ROUND3_CANARY', result.stdout + result.stderr)
+                self.assertNotIn('Traceback', result.stdout + result.stderr)
+                self.assertTrue(result.stdout.splitlines()[-1].startswith('Next:'))
