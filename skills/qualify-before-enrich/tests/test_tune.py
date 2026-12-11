@@ -171,7 +171,9 @@ class Question(unittest.TestCase):
                      "Can this vendor summarize clinical notes?",
                      "Can this provider summarize customer calls?",
                      "Can Acme summarize medical records?",
-                     "Can its software summarize clinical notes?"):
+                     "Can its software summarize clinical notes?",
+                     "Can this vendor summarize what customers say on sales calls?",
+                     "Can this platform tell whether an invoice is fraudulent?"):
             with self.subTest(text=text):
                 self.assertEqual(score(draft(question=dict(QUESTION, text=text))).returncode, 0)
 
