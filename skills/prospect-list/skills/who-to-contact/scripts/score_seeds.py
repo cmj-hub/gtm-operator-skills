@@ -59,6 +59,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import unicodedata
 import sys
 from fractions import Fraction
 from pathlib import Path
@@ -201,14 +202,20 @@ def setting(data: dict, key: str, default, whole: bool):
 
 
 def ascii_host(host: str) -> str:
-    """A Unicode host in its ASCII (punycode) spelling, so bücher.de and xn--bcher-kva.de match.
-    A host that cannot be encoded is returned unchanged and later fails the domain check."""
+    """A Unicode host in its ASCII (punycode) spelling, the way current browsers read it, so
+    bücher.de is xn--bcher-kva.de and faß.example is xn--fa-hia.example (not fass.example, which
+    Python's older idna codec would give). Each label is NFKC-normalized and lowercased, then
+    punycoded if it is not ASCII. A host that cannot be encoded is returned unchanged and later
+    fails the domain check."""
     if host.isascii():
         return host
+    labels = []
     try:
-        return host.encode("idna").decode("ascii")
+        for label in unicodedata.normalize("NFKC", host).lower().split("."):
+            labels.append(label if label.isascii() else "xn--" + label.encode("punycode").decode("ascii"))
     except UnicodeError:
         return host
+    return ".".join(labels)
 
 
 def norm(value: str) -> str:

@@ -316,6 +316,23 @@ class Holdout(unittest.TestCase):
         d["lanes"][0]["found"].append("xn--bcher-kva.de")
         self.assertEqual(result(d)["kept"], 8)
 
+    def test_sharp_s_keeps_its_own_spelling(self):
+        # browsers read fa\u00df.example as xn--fa-hia.example, a different company from fass.example
+        d = json.loads(json.dumps(good()).replace("extra0.example", "xn--fa-hia.example"))
+        d["exclude"].append("fa\u00df.example")
+        self.assertEqual(result(d)["kept"], 7)
+
+        d = json.loads(json.dumps(good()).replace("holdout-one.example", "fa\u00df.example"))
+        d["seeds"][-2]["name"] = "Northwind Books"
+        self.assertEqual(result(d)["recall"]["missed"], [])
+        d["lanes"][0]["inputs"].append("companies like https://xn--fa-hia.example/about")
+        self.assertTrue(has(d, "held-out seed xn--fa-hia.example is in the search"))
+
+        d = good()
+        d["candidates"] += [yes("fa\u00df.example"), yes("fass.example")]
+        d["lanes"][0]["found"] += ["fa\u00df.example", "fass.example"]
+        self.assertFalse(has(d, "duplicate company"))
+
     def test_wildcard_country_suffix_is_not_merged(self):
         d = good()
         d["candidates"] += [yes("oak.hants.sch.uk"), yes("elm.hants.sch.uk")]
