@@ -31,38 +31,53 @@ def result(obj):
     return json.loads(score(obj, "--json").stdout)
 
 
-def yes(domain, lanes):
+def yes(domain, lanes=None):
     return {
-        "domain": domain, "lanes": lanes, "fit": "yes",
+        "domain": domain, "fit": "yes",
         "evidence": {"url": f"https://{domain}/about",
                      "quote": "We run outbound for small software teams"},
     }
 
 
+EXTRAS = [f"extra{i}.example" for i in range(8)]
+
+
 def good():
     names = ["alpha", "beta", "gamma", "delta", "epsilon"]
     seeds = [{"domain": f"{n}-co.example", "why": f"{n} runs outbound with a small team"} for n in names]
-    candidates = [yes(f"{n}-co.example", ["lane-title"]) for n in ("alpha", "beta", "gamma")]
-    candidates += [yes("holdout-one.example", ["lane-tools"]), yes("holdout-two.example", ["lane-jobs"])]
-    candidates += [yes(f"extra{i}.example", ["lane-tools"]) for i in range(8)]
-    candidates += [{"domain": "nope.example", "lanes": ["lane-jobs"], "fit": "no"},
-                   {"domain": "maybe.example", "lanes": ["lane-jobs"], "fit": "unsure"}]
-    seeds += [{"domain": "holdout-one.example", "why": "sells to the same buyer with the same motion"},
+    seeds += [{"domain": "holdout-one.example", "name": "Holdout One", "why": "sells to the same buyer with the same motion"},
               {"domain": "holdout-two.example", "why": "same stage and same sales motion"}]
+    candidates = [yes(f"{n}-co.example") for n in ("alpha", "beta", "gamma")]
+    candidates += [yes("holdout-one.example"), yes("holdout-two.example")]
+    candidates += [yes(e) for e in EXTRAS]
+    candidates += [{"domain": "nope.example", "fit": "no"}, {"domain": "late.example", "fit": "no"},
+                   {"domain": "maybe.example", "fit": "unsure"}]
     return {
         "seeds": seeds,
         "holdout": ["holdout-one.example", "holdout-two.example"],
         "exclude": ["customer.example", "rival.example"],
         "lanes": [
             {"name": "lane-title", "searched": "companies describing themselves like the seeds",
-             "inputs": ["alpha-co.example", "beta-co.example"], "rows": 40, "new_rows": 40},
+             "inputs": ["alpha-co.example", "beta-co.example"],
+             "found": ["alpha-co.example", "beta-co.example", "holdout-one.example", *EXTRAS[:6], "nope.example"]},
             {"name": "lane-tools", "searched": "companies using the same tool stack",
-             "inputs": ["gamma-co.example", "delta-co.example"], "rows": 30, "new_rows": 12},
+             "inputs": ["gamma-co.example", "delta-co.example"],
+             "found": ["gamma-co.example", "holdout-two.example", "extra6.example", "extra7.example",
+                       "maybe.example", *EXTRAS[:5]]},
             {"name": "lane-jobs", "searched": "companies hiring the same role",
-             "inputs": ["epsilon-co.example"], "rows": 25, "new_rows": 2},
+             "inputs": ["epsilon-co.example"],
+             "found": [*EXTRAS, "alpha-co.example", "beta-co.example", "gamma-co.example",
+                       "holdout-one.example", "late.example"]},
         ],
         "candidates": candidates,
     }
+
+
+def drop(d, domain):
+    """Remove a company from every lane and from the candidates."""
+    for lane in d["lanes"]:
+        lane["found"] = [f for f in lane["found"] if f != domain]
+    d["candidates"] = [c for c in d["candidates"] if c["domain"] != domain]
 
 
 def reasons(obj):
@@ -78,7 +93,7 @@ class Pass(unittest.TestCase):
         r = score(good())
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertIn("a qualified company list", r.stdout)
-        self.assertIn("kept: 13 companies", r.stdout)
+        self.assertIn("kept: 8 companies (5 seeds or excluded companies found again, not kept)", r.stdout)
         self.assertIn("recall: 2/2", r.stdout)
         self.assertIn("dry:", r.stdout)
 
@@ -91,14 +106,19 @@ class Pass(unittest.TestCase):
     def test_json_pass(self):
         p = result(good())
         self.assertTrue(p["ok"])
-        self.assertEqual(p["kept"], 13)
+        self.assertEqual(p["kept"], 8)
+        self.assertEqual(p["known"], 5)
         self.assertEqual(p["recall"], {"found": 2, "total": 2, "missed": []})
         self.assertTrue(p["dry"]["ok"])
-        self.assertAlmostEqual(p["dry"]["share"], 0.08)
+        self.assertAlmostEqual(p["dry"]["share"], 0.0769)
+        self.assertEqual([(l["rows"], l["new_rows"]) for l in p["lanes"]], [(10, 10), (10, 5), (13, 1)])
         self.assertEqual(p["reasons"], [])
 
     def test_unsure_and_no_rows_are_not_kept(self):
-        self.assertEqual(result(good())["kept"], 13)
+        self.assertEqual(result(good())["kept"], 8)
+
+    def test_pass_says_what_it_cannot_show(self):
+        self.assertIn("cannot show no market segment was missed", score(good()).stdout)
 
 
 class Seeds(unittest.TestCase):
@@ -152,12 +172,39 @@ class Holdout(unittest.TestCase):
     def test_holdout_as_lane_input_refused(self):
         d = good()
         d["lanes"][0]["inputs"].append("https://www.Holdout-One.example/")
-        self.assertTrue(has(d, "holdout-one.example is a search input in lane lane-title"))
+        self.assertTrue(has(d, "held-out seed holdout-one.example is in the search of lane lane-title"))
 
     def test_holdout_named_inside_an_input_phrase(self):
         d = good()
         d["lanes"][1]["inputs"] = ["lookalikes of holdout-two.example"]
-        self.assertTrue(has(d, "holdout-two.example is a search input in lane lane-tools"))
+        self.assertTrue(has(d, "held-out seed holdout-two.example is in the search of lane lane-tools"))
+
+    def test_holdout_in_searched_text(self):
+        d = good()
+        d["lanes"][0]["searched"] = "companies like https://holdout-two.example and its peers"
+        self.assertTrue(has(d, "held-out seed holdout-two.example is in the search of lane lane-title"))
+
+    def test_holdout_parent_or_subdomain_in_search(self):
+        d = good()
+        d["lanes"][1]["inputs"] = ["app.holdout-one.example"]
+        self.assertTrue(has(d, "held-out seed holdout-one.example is in the search"))
+        d = good()
+        for seed in d["seeds"]:
+            if seed["domain"] == "holdout-two.example":
+                seed["domain"] = "app.holdout-two.example"
+        d["holdout"][1] = "app.holdout-two.example"
+        d["lanes"][1]["inputs"] = ["holdout-two.example"]
+        self.assertTrue(has(d, "held-out seed app.holdout-two.example is in the search"))
+
+    def test_holdout_name_in_search(self):
+        d = good()
+        d["lanes"][2]["inputs"] = ["companies like Holdout-One"]
+        self.assertTrue(has(d, "held-out seed holdout-one.example is in the search of lane lane-jobs"))
+
+    def test_unrelated_host_with_same_start_is_not_a_leak(self):
+        d = good()
+        d["lanes"][0]["inputs"].append("holdout-two.example.org")  # holdout-two has no name
+        self.assertFalse(has(d, "is in the search"))
 
     def test_every_seed_held_out(self):
         d = good()
@@ -168,7 +215,7 @@ class Holdout(unittest.TestCase):
 class Recall(unittest.TestCase):
     def test_missed_holdout_is_refused_and_named(self):
         d = good()
-        d["candidates"] = [c for c in d["candidates"] if c["domain"] != "holdout-two.example"]
+        drop(d, "holdout-two.example")
         r = score(d)
         self.assertEqual(r.returncode, 1)
         self.assertIn("holdout-two.example was not found", r.stdout)
@@ -194,6 +241,19 @@ class Recall(unittest.TestCase):
                 c.pop("evidence")
         self.assertTrue(has(d, "holdout-one.example was judged unsure"))
 
+    def test_holdout_needs_a_lane_that_found_it(self):
+        d = good()
+        for lane in d["lanes"]:
+            lane["found"] = [f for f in lane["found"] if f != "holdout-one.example"]
+        self.assertTrue(has(d, "holdout-one.example was not found by any lane"))
+
+    def test_customer_holdouts_on_exclude_still_prove_recall(self):
+        d = good()
+        d["exclude"] += ["holdout-one.example", "holdout-two.example", "alpha-co.example"]
+        p = result(d)
+        self.assertTrue(p["ok"], p["reasons"])
+        self.assertEqual((p["kept"], p["recall"]["found"]), (8, 2))
+
 
 class Candidates(unittest.TestCase):
     def test_kept_row_needs_evidence(self):
@@ -211,6 +271,10 @@ class Candidates(unittest.TestCase):
         d = good()
         d["candidates"][5]["evidence"] = {"quote": "We run outbound for teams"}
         self.assertTrue(has(d, "evidence url is not a web address"))
+        for bad in ("https://?.#", "https://[x", "ftp://extra0.example/a", "https://localhost/a"):
+            d = good()
+            d["candidates"][5]["evidence"]["url"] = bad
+            self.assertTrue(has(d, "evidence url is not a web address"), bad)
 
     def test_unsure_counted_as_kept(self):
         d = good()
@@ -227,12 +291,42 @@ class Candidates(unittest.TestCase):
         dup = copy.deepcopy(d["candidates"][6])
         dup["domain"] = "https://WWW." + dup["domain"]
         d["candidates"].append(dup)
-        self.assertTrue(has(d, "duplicate domain extra1.example"))
+        self.assertTrue(has(d, "duplicate company"))
 
-    def test_kept_domain_on_exclude(self):
+    def test_subdomain_is_the_same_company(self):
+        d = good()
+        dup = copy.deepcopy(d["candidates"][6])
+        dup["domain"] = "app." + dup["domain"]
+        d["candidates"].append(dup)
+        d["lanes"][0]["found"].append(dup["domain"])
+        self.assertTrue(has(d, "duplicate company app.extra1.example"))
+
+    def test_shared_host_subdomains_are_separate_companies(self):
+        d = good()
+        for name in ("shop-a.hosted.example", "shop-b.hosted.example"):
+            d["candidates"].append(yes(name))
+            d["lanes"][0]["found"].append(name)
+        d["shared_hosts"] = ["hosted.example"]
+        p = result(d)
+        self.assertTrue(p["ok"], p["reasons"])
+        self.assertEqual(p["kept"], 10)
+        del d["shared_hosts"]
+        self.assertFalse(has(d, "duplicate company"))  # siblings are not parent and child
+
+    def test_excluded_yes_is_dropped_not_kept(self):
         d = good()
         d["exclude"].append("extra2.example")
-        self.assertTrue(has(d, "extra2.example is on exclude"))
+        self.assertEqual(result(d)["kept"], 7)
+        d["candidates"][7]["kept"] = True
+        self.assertTrue(has(d, "extra2.example is a seed or on exclude but counted as kept"))
+
+    def test_subdomain_of_excluded_company_is_excluded(self):
+        d = good()
+        d["exclude"].append("extra0.example")
+        d["candidates"][5]["domain"] = "app.extra0.example"
+        d["lanes"] = [{**l, "found": ["app.extra0.example" if f == "extra0.example" else f for f in l["found"]]}
+                      for l in d["lanes"]]
+        self.assertEqual(result(d)["kept"], 7)
 
     def test_excluded_row_judged_no_is_fine(self):
         d = good()
@@ -244,12 +338,15 @@ class Candidates(unittest.TestCase):
         d["candidates"][-1]["fit"] = "probably"
         self.assertTrue(has(d, "fit is not yes, no or unsure"))
 
-    def test_candidate_must_name_a_known_lane(self):
+    def test_every_found_company_is_judged(self):
         d = good()
-        d["candidates"][5]["lanes"] = ["lane-ghost"]
-        self.assertTrue(has(d, "names lane lane-ghost"))
-        d["candidates"][5]["lanes"] = []
-        self.assertTrue(has(d, "names no lane"))
+        d["lanes"][0]["found"].append("unjudged.example")
+        self.assertTrue(has(d, "unjudged.example was found by lane lane-title but has no judgment"))
+
+    def test_every_judged_company_was_found(self):
+        d = good()
+        d["candidates"].append(yes("invented.example"))
+        self.assertTrue(has(d, "invented.example was judged but no lane found it"))
 
     def test_no_candidates(self):
         d = good()
@@ -261,29 +358,32 @@ class Lanes(unittest.TestCase):
     def test_needs_several_lanes(self):
         d = good()
         d["lanes"] = d["lanes"][:2]
-        for c in d["candidates"]:
-            c["lanes"] = ["lane-title"]
         self.assertTrue(has(d, "only 2 lanes"))
 
     def test_lane_floor_is_settable(self):
         d = good()
         d["lanes"] = d["lanes"][:2]
-        d["lanes"][1]["new_rows"] = 1
-        for c in d["candidates"]:
-            c["lanes"] = ["lane-title"]
         d["min_lanes"] = 2
-        self.assertFalse(has(d, "lanes"))
+        self.assertFalse(has(d, "only 2 lanes"))
 
-    def test_lane_with_no_rows_proves_nothing(self):
+    def test_lane_that_found_nothing_proves_nothing(self):
         d = good()
-        d["lanes"][2]["rows"] = 0
-        d["lanes"][2]["new_rows"] = 0
-        self.assertTrue(has(d, "lane lane-jobs returned no rows"))
+        d["lanes"][2]["found"] = []
+        self.assertTrue(has(d, "lane lane-jobs found no companies"))
 
-    def test_new_rows_cannot_exceed_rows(self):
+    def test_typed_counts_are_ignored(self):
         d = good()
-        d["lanes"][1]["new_rows"] = 31
-        self.assertTrue(has(d, "lane lane-tools reports more new rows than rows"))
+        for lane in d["lanes"]:
+            lane.update(rows=1, new_rows=0)
+        p = result(d)
+        self.assertEqual([(l["rows"], l["new_rows"]) for l in p["lanes"]], [(10, 10), (10, 5), (13, 1)])
+
+    def test_new_counts_follow_lane_order(self):
+        d = good()
+        d["lanes"].reverse()
+        p = result(d)
+        self.assertEqual(p["lanes"][0]["new_rows"], 13)
+        self.assertEqual(p["verdict"], "keep sweeping")
 
     def test_lane_needs_inputs_and_description(self):
         d = good()
@@ -301,14 +401,16 @@ class Lanes(unittest.TestCase):
 class Dry(unittest.TestCase):
     def wet(self):
         d = good()
-        d["lanes"][2]["new_rows"] = 10
+        for i in range(4):
+            d["lanes"][2]["found"].append(f"wet{i}.example")
+            d["candidates"].append({"domain": f"wet{i}.example", "fit": "no"})
         return d
 
     def test_wet_last_lane_means_keep_sweeping(self):
         r = score(self.wet())
         self.assertEqual(r.returncode, 1)
         self.assertIn("keep sweeping", r.stdout)
-        self.assertIn("lane lane-jobs added 40% new rows", r.stdout)
+        self.assertIn("lane lane-jobs added 29.4% new companies", r.stdout)
         self.assertNotIn("a qualified company list", r.stdout)
         p = result(self.wet())
         self.assertEqual(p["verdict"], "keep sweeping")
@@ -317,19 +419,21 @@ class Dry(unittest.TestCase):
 
     def test_share_equal_to_the_limit_is_not_dry(self):
         d = good()
-        d["lanes"][2].update(rows=20, new_rows=2)
+        d["lanes"][2]["found"] = [*EXTRAS, "alpha-co.example", "late.example"]  # 1 new of 10
         self.assertTrue(has(d, "keep sweeping"))
+        d["lanes"][2]["found"].append("beta-co.example")  # 1 of 11 is under 10%
+        self.assertFalse(has(d, "keep sweeping"))
+
+    def test_tiny_limit_with_nothing_new_is_dry(self):
+        d = good()
+        drop(d, "late.example")
+        d["dry_share"] = 1e-10
+        self.assertTrue(result(d)["ok"])
 
     def test_limit_is_settable(self):
         d = self.wet()
         d["dry_share"] = 0.5
         self.assertEqual(score(d).returncode, 0)
-
-    def test_dry_judged_on_the_last_lane_in_order(self):
-        d = good()
-        d["lanes"][0]["new_rows"] = 40
-        d["lanes"][1]["new_rows"] = 29
-        self.assertFalse(has(d, "keep sweeping"))
 
     def test_other_refusals_win_over_keep_sweeping(self):
         d = self.wet()
@@ -358,7 +462,12 @@ class BadInput(unittest.TestCase):
             {"lanes": [CANARY]},
             {"candidates": {"x": CANARY}},
             {"exclude": CANARY},
-            {"lanes": [{"name": "a", "rows": CANARY, "new_rows": 1}]},
+            {"lanes": [{"name": CANARY, "found": CANARY}]},
+            {"lanes": [{"name": CANARY, "found": [1]}]},
+            {"lanes": [{"name": CANARY, "inputs": CANARY}]},
+            {"lanes": [{"name": CANARY, "searched": [CANARY]}]},
+            {"seeds": [{"domain": "a.example", "name": [CANARY]}]},
+            {"candidates": [{"domain": "a.example", "fit": "yes", "evidence": CANARY}]},
             {"min_seeds": CANARY},
             {"dry_share": CANARY},
             {"dry_share": 0},
@@ -370,6 +479,17 @@ class BadInput(unittest.TestCase):
                 self.assertEqual(r.returncode, 2)
                 self.assertNotIn(CANARY, r.stdout + r.stderr)
                 self.assertNotIn("Traceback", r.stderr)
+
+    def test_huge_and_non_finite_numbers_exit_2(self):
+        for stdin in ('{"min_seeds":1' + "0" * 5000 + '}', '{"dry_share":NaN}', '{"min_lanes":1' + "0" * 400 + '}'):
+            r = run(["--stdin"], stdin=stdin)
+            self.assertEqual(r.returncode, 2, stdin[:40])
+            self.assertNotIn("Traceback", r.stderr)
+
+    def test_bad_arguments_are_not_echoed(self):
+        r = run(["--" + CANARY])
+        self.assertEqual(r.returncode, 2)
+        self.assertNotIn(CANARY, r.stdout + r.stderr)
 
     def test_non_utf8_hides_input(self):
         r = subprocess.run(

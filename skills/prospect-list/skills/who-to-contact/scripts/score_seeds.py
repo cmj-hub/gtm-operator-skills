@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check a seeds-to-companies sweep: is this company list wide enough to trust?
+"""Check a seeds-to-companies sweep: is this company list evidenced and saturated?
 
 Stdlib only. No network. No LLM. Does not send.
 
@@ -8,25 +8,39 @@ Stdlib only. No network. No LLM. Does not send.
   python3 scripts/score_seeds.py --file gtm/seeds.json --json
 
 The draft holds known-good companies (`seeds`), the ones kept out of every
-search (`holdout`), the search `lanes` that were run, and one row per company
-found (`candidates`). The scorer refuses the list when:
+search (`holdout`), the search `lanes` that were run, each with the companies
+it returned (`found`), and one judgment per company found (`candidates`).
+Lane counts are derived from `found` in lane order, never typed in.
+
+Two hosts are the same company when one equals the other or sits under it
+(app.acme.example is acme.example), unless the parent is listed in
+`shared_hosts` (a platform whose subdomains are separate companies). That one
+rule is used for duplicates, exclusions, seeds, holdouts and recall.
+
+The scorer refuses the sweep when:
 
   1. there are fewer than 5 seeds (default floor, set `min_seeds`), a seed has
-     no reason, or a domain repeats
-  2. fewer than 2 seeds are held out, a held-out domain is not a seed, a
-     held-out seed was used as a search input, or no seed is left as an input
+     no reason, or a seed repeats
+  2. fewer than 2 seeds are held out, a holdout is not a seed, no seed is left
+     as a search input, or a holdout shows up in a lane's `searched` or
+     `inputs` (its domain, a parent or subdomain of it, or the seed's `name`)
   3. fewer than 3 lanes were run (default, set `min_lanes`), or a lane has no
-     name, no description, no inputs, no rows, or claims more new rows than rows
-  4. a company repeats, is judged something other than yes, no or unsure, names
-     a lane that was not run, or is counted as kept when it is not a yes
-  5. a kept (yes) company has no evidence: a web address and the words on that
-     page that show fit
-  6. a kept company is on `exclude` (customers, competitors, do-not-contact)
-  7. a held-out seed is not among the companies judged yes (recall)
+     name, no description, no inputs or no companies found
+  4. a company a lane found has no judgment, a judged company was found by no
+     lane, a company repeats, or a judgment is not yes, no or unsure
+  5. a yes has no evidence: a web address and the words on that page that
+     show fit
+  6. `kept` disagrees with the rule: a yes is kept unless it is a seed or on
+     `exclude`; seeds found again count for recall, never for the list
+  7. a held-out seed was not found by any lane, or was not judged yes (recall)
 
-It does not pass the list as complete until the last lane is dry: its share of
-new rows must be under 10% (default, set `dry_share`). Otherwise the result is
-"keep sweeping".
+It does not pass the list until the last lane is dry: the share of its
+companies that no earlier lane found must be under 10% (default, set
+`dry_share`). Otherwise the result is "keep sweeping".
+
+What a pass means is limited: the recorded sweep is consistent, evidenced,
+re-found the held-out seeds and stopped adding new companies. It cannot show
+the searches happened as recorded or that no market segment was missed.
 
 The numbers are defaults you can change in the file, not industry facts.
 
@@ -40,7 +54,10 @@ import argparse
 import json
 import re
 import sys
+from fractions import Fraction
 from pathlib import Path
+from typing import NoReturn
+from urllib.parse import urlsplit
 
 
 MAX_INPUT_BYTES = 2_000_000
@@ -50,11 +67,13 @@ DEFAULT_MIN_LANES = 3
 DEFAULT_DRY_SHARE = 0.10
 MIN_EVIDENCE_WORDS = 3
 MIN_WHY_WORDS = 3
+MIN_NAME_CHARS = 3
 FITS = ("yes", "no", "unsure")
 
-DOMAIN_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$")
+LABEL = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
+DOMAIN_RE = re.compile(rf"^{LABEL}(?:\.{LABEL})+$")
+HOST_IN_TEXT = re.compile(rf"(?<![a-z0-9.-]){LABEL}(?:\.{LABEL})+(?![a-z0-9-]|\.[a-z0-9])")
 SCHEME_RE = re.compile(r"^[a-z][a-z0-9+.-]*://")
-URL_RE = re.compile(r"^https?://[^\s/]+\.[^\s/]+", re.IGNORECASE)
 
 NEXT_PASS = (
     "run /qualify-before-enrich:qualify-before-enrich on the kept companies for the "
@@ -68,9 +87,16 @@ EXAMPLE = (
 )
 
 
-def fail_input(message: str) -> None:
+def fail_input(message: str) -> NoReturn:
     print(f"error: {message}", file=sys.stderr)
     raise SystemExit(2)
+
+
+class QuietParser(argparse.ArgumentParser):
+    """argparse errors repeat what was typed; this one never echoes input."""
+
+    def error(self, message):
+        fail_input("unknown or malformed arguments; see --help")
 
 
 def read_text(path: Path) -> str:
@@ -84,7 +110,7 @@ def read_text(path: Path) -> str:
         raw = path.read_bytes()
     except SystemExit:
         raise
-    except OSError:
+    except (OSError, ValueError):
         fail_input("cannot read file")
     return decode(raw, "file")
 
@@ -96,6 +122,10 @@ def decode(raw: bytes, label: str) -> str:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
         fail_input(f"{label} is not UTF-8 text")
+
+
+def reject_constant(name: str) -> None:
+    fail_input("invalid JSON")
 
 
 def load_payload(args: argparse.Namespace) -> dict:
@@ -111,40 +141,30 @@ def load_payload(args: argparse.Namespace) -> dict:
     else:
         fail_input("pass --file or --stdin")
     try:
-        data = json.loads(text)
-    except json.JSONDecodeError:
-        fail_input("invalid JSON")
-    except RecursionError:
+        data = json.loads(text, parse_constant=reject_constant)
+    except (ValueError, RecursionError):  # JSONDecodeError, the int-digit limit, deep nesting
         fail_input("invalid JSON")
     if not isinstance(data, dict):
         fail_input("JSON must be an object")
     return data
 
 
-# --- reading fields: wrong types exit 2, missing values become refusals ---
+# --- reading fields: wrong types exit 2 with a fixed label, missing values become refusals ---
 
 
 def text(value: object) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def list_of(data: dict, key: str, kind: type) -> list:
+def list_of(data: dict, key: str, kind: type, label: str = "") -> list:
     value = data.get(key)
     if value is None:
         return []
+    where = f"{label} {key}".strip()
     if not isinstance(value, list):
-        fail_input(f"{key} must be a list")
+        fail_input(f"{where} must be a list")
     if any(not isinstance(item, kind) for item in value):
-        fail_input(f"every item in {key} must be {'an object' if kind is dict else 'text'}")
-    return value
-
-
-def whole_number(row: dict, key: str, where: str):
-    value = row.get(key)
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        fail_input(f"{where} {key} must be a whole number of 0 or more")
+        fail_input(f"every item in {where} must be {'an object' if kind is dict else 'text'}")
     return value
 
 
@@ -154,15 +174,15 @@ def setting(data: dict, key: str, default, whole: bool):
         return default
     if isinstance(value, bool) or not isinstance(value, (int,) if whole else (int, float)):
         fail_input(f"{key} must be a number")
-    if whole and value < 1:
-        fail_input(f"{key} must be 1 or more")
+    if whole and not 1 <= value <= 10_000:
+        fail_input(f"{key} must be from 1 to 10000")
     if not whole and not 0 < value <= 1:
         fail_input(f"{key} must be over 0 and at most 1")
     return value
 
 
 def norm(value: str) -> str:
-    """Lowercase host: no scheme, path, port, www. or trailing dot."""
+    """Lowercase host: no scheme, path, port, user, www. or trailing dot."""
     host = SCHEME_RE.sub("", value.strip().lower())
     host = re.split(r"[/?#\s]", host, maxsplit=1)[0]
     host = host.rsplit("@", 1)[-1].split(":", 1)[0].rstrip(".")
@@ -177,8 +197,56 @@ def words(value: str) -> int:
     return len(re.sub(r"[^\w\s-]", " ", value).split())
 
 
+def plain(value: str) -> str:
+    """Lowercase words separated by single spaces, for name matching."""
+    return " ".join(re.sub(r"[^\w]+", " ", value.lower()).split())
+
+
 def percent(share: float) -> str:
     return f"{round(share * 100, 1):g}%"
+
+
+def valid_url(value: str) -> bool:
+    try:
+        parts = urlsplit(value)
+        host = (parts.hostname or "").rstrip(".")
+    except ValueError:
+        return False
+    return parts.scheme in ("http", "https") and valid_domain(host)
+
+
+class Companies:
+    """Hosts as companies: a host is the same company as itself, its parents and its subdomains,
+    except across a shared host (a platform whose subdomains are separate companies)."""
+
+    def __init__(self, shared: set) -> None:
+        self.shared = shared
+        self.exact: dict[str, str] = {}      # host -> the host first added for that company
+        self.ancestors: dict[str, str] = {}  # every parent of an added host -> that host
+
+    def parents(self, host: str) -> list[str]:
+        labels = host.split(".")
+        return [".".join(labels[i:]) for i in range(1, len(labels) - 1)]
+
+    def find(self, host: str):
+        """The added host that is the same company as `host`, or None."""
+        if host in self.exact:
+            return self.exact[host]
+        if host not in self.shared and host in self.ancestors:
+            return self.ancestors[host]
+        for parent in self.parents(host):
+            if parent in self.shared:
+                break
+            if parent in self.exact:
+                return self.exact[parent]
+        return None
+
+    def add(self, host: str) -> None:
+        self.exact.setdefault(host, host)
+        for parent in self.parents(host):
+            if parent in self.shared:
+                break
+            self.ancestors.setdefault(parent, host)
 
 
 class Findings:
@@ -192,153 +260,209 @@ class Findings:
         return {kind for kind, _, _ in self.items}
 
 
-def check_seeds(data: dict, found: Findings) -> tuple[list[str], list[str]]:
+def check_seeds(data: dict, shared: set, found: Findings):
     floor = setting(data, "min_seeds", DEFAULT_MIN_SEEDS, True)
-    seeds = list_of(data, "seeds", dict)
-    domains: list[str] = []
-    for row in seeds:
+    seeds = Companies(shared)
+    names: dict[str, str] = {}
+    for row in list_of(data, "seeds", dict):
         domain = norm(text(row.get("domain")))
         if not domain or not valid_domain(domain):
             found.add("seeds", f"seed domain {domain or '(blank)'} is not a domain", "give the company's domain, like example.com")
             continue
-        if domain in domains:
-            found.add("seeds", f"duplicate seed {domain}", "list each seed once")
+        if seeds.find(domain):
+            found.add("seeds", f"duplicate seed {domain}", "list each company once")
             continue
-        domains.append(domain)
+        seeds.add(domain)
+        name = row.get("name")
+        if name is not None and not isinstance(name, str):
+            fail_input("seed name must be text")
+        if name and len(plain(name)) >= MIN_NAME_CHARS:
+            names[domain] = plain(name)
         if words(text(row.get("why"))) < MIN_WHY_WORDS:
             found.add("seeds", f"seed {domain} has no reason", f"write one line on why it is a good fit (at least {MIN_WHY_WORDS} words)")
-    if len(domains) < floor:
-        found.add("seeds", f"only {len(domains)} seeds (the floor is {floor}, a default)", f"add known-good companies until you have {floor}")
+    count = len(seeds.exact)
+    if count < floor:
+        found.add("seeds", f"only {count} seeds (the floor is {floor}, a default)", f"add known-good companies until you have {floor}")
 
-    holdout_raw = list_of(data, "holdout", str)
     holdout: list[str] = []
-    for item in holdout_raw:
+    for item in list_of(data, "holdout", str):
         domain = norm(item)
-        if domain and domain not in holdout:
-            holdout.append(domain)
+        if not domain or not valid_domain(domain):
+            found.add("holdout", f"holdout {domain or '(blank)'} is not a domain", "list held-out seeds by domain")
+            continue
+        seed = seeds.find(domain)
+        if not seed:
+            found.add("holdout", f"{domain} is held out but is not a seed", "hold out a company listed in seeds, or add it there")
+            continue
+        if seed not in holdout:
+            holdout.append(seed)
     if not holdout:
-        found.add("holdout", "no holdout", f"hold back at least {MIN_HOLDOUT} seeds and keep them out of every search input")
+        found.add("holdout", "no holdout", f"hold back at least {MIN_HOLDOUT} seeds and keep them out of every search")
     elif len(holdout) < MIN_HOLDOUT:
         found.add("holdout", f"only {len(holdout)} holdout (need {MIN_HOLDOUT})", f"hold back at least {MIN_HOLDOUT} seeds")
-    for domain in holdout:
-        if domain not in domains:
-            found.add("holdout", f"{domain} is held out but is not a seed", "hold out a company listed in seeds, or add it there")
-    if domains and holdout and not [d for d in domains if d not in holdout]:
+    if count and holdout and len(holdout) >= count:
         found.add("holdout", "no seed is left as a search input", "hold out some seeds, not all of them")
-    return domains, holdout
+    return seeds, holdout, names
 
 
-def check_lanes(data: dict, holdout: list[str], found: Findings) -> list[dict]:
+def leaks(texts: list[str], holdout: list[str], names: dict, shared: set) -> list[str]:
+    """Holdouts that appear in a lane's search text: as a host (or a parent or subdomain of one) or by name."""
+    held = Companies(shared)
+    for domain in holdout:
+        held.add(domain)
+    out: list[str] = []
+    for value in texts:
+        lowered = value.lower()
+        for host in HOST_IN_TEXT.findall(lowered):
+            match = held.find(norm(host))
+            if match and match not in out:
+                out.append(match)
+        words_in = f" {plain(value)} "
+        for domain in holdout:
+            name = names.get(domain)
+            if name and f" {name} " in words_in and domain not in out:
+                out.append(domain)
+    return out
+
+
+def check_lanes(data: dict, holdout: list[str], names: dict, shared: set, found: Findings) -> list[dict]:
     floor = setting(data, "min_lanes", DEFAULT_MIN_LANES, True)
-    rows = list_of(data, "lanes", dict)
     lanes: list[dict] = []
-    names: list[str] = []
-    for index, row in enumerate(rows, start=1):
+    seen_names: list[str] = []
+    earlier = Companies(shared)
+    for index, row in enumerate(list_of(data, "lanes", dict), start=1):
+        tag = f"lane number {index}"  # fixed label: bad-input messages never quote operator text
         name = text(row.get("name"))
-        label = f"lane {name}" if name else f"lane number {index}"
+        label = f"lane {name}" if name else tag
         if not name:
             found.add("lanes", f"{label} has no name", "give each lane a short name")
-        elif name in names:
+        elif name in seen_names:
             found.add("lanes", f"duplicate lane name {name}", "give each lane its own name")
-        names.append(name)
-        if not text(row.get("searched")):
+        seen_names.append(name)
+        searched = row.get("searched")
+        if searched is not None and not isinstance(searched, str):
+            fail_input(f"{tag} searched must be text")
+        if not text(searched):
             found.add("lanes", f"{label} says nothing about what was searched", "write what you searched, in a line")
-        inputs_raw = row.get("inputs")
-        if inputs_raw is not None and (
-            not isinstance(inputs_raw, list) or any(not isinstance(i, str) for i in inputs_raw)
-        ):
-            fail_input("lane inputs must be a list of text")
-        inputs = [i.strip() for i in (inputs_raw or []) if i.strip()]
+        inputs = [i.strip() for i in list_of(row, "inputs", str, tag) if i.strip()]
         if not inputs:
             found.add("lanes", f"{label} has no inputs", "list what the lane searched with: seed domains, keywords or descriptions")
-        for domain in holdout:
-            pattern = r"(?<![a-z0-9-])" + re.escape(domain) + r"(?![a-z0-9-])"
-            if any(re.search(pattern, i.lower()) for i in inputs):
-                found.add("holdout", f"{domain} is a search input in {label}", "take it out of the inputs and rerun the lane, or pick another seed to hold out")
-        count = whole_number(row, "rows", label)
-        new = whole_number(row, "new_rows", label)
-        if count is None or new is None:
-            found.add("lanes", f"{label} has no rows or new_rows count", "record how many rows it returned and how many no earlier lane had")
-        elif count == 0:
-            found.add("lanes", f"{label} returned no rows, so it shows nothing", "check the search, or run a lane that returns rows")
-        elif new > count:
-            found.add("lanes", f"{label} reports more new rows than rows", "new_rows counts only rows no earlier lane found; fix the count")
-        lanes.append({"name": name, "rows": count, "new_rows": new})
+        for domain in leaks([text(searched)] + inputs, holdout, names, shared):
+            found.add("holdout", f"held-out seed {domain} is in the search of {label}",
+                      "take it out and rerun the lane, or hold out another seed (and record the swap)")
+
+        hosts: list[str] = []
+        lane_companies = Companies(shared)
+        for item in list_of(row, "found", str, tag):
+            host = norm(item)
+            if not host or not valid_domain(host):
+                found.add("lanes", f"{label} found a value that is not a domain", "list each company the lane returned by its domain")
+                continue
+            if lane_companies.find(host):
+                continue  # the same company twice in one lane counts once
+            lane_companies.add(host)
+            hosts.append(host)
+        new = [h for h in hosts if not earlier.find(h)]
+        if not hosts:
+            found.add("lanes", f"{label} found no companies, so it shows nothing",
+                      "list the companies it returned in found, or run a lane that returns some")
+        for host in hosts:
+            earlier.add(host)
+        lanes.append({"name": name, "found": hosts, "rows": len(hosts), "new_rows": len(new)})
     if len(lanes) < floor:
         found.add("lanes", f"only {len(lanes)} lanes (the floor is {floor}, a default)", f"run {floor} lanes that search in different ways")
     return lanes
 
 
-def check_candidates(data: dict, lanes: list[dict], exclude: list[str], found: Findings) -> dict:
+def check_candidates(data: dict, lanes: list[dict], seeds: Companies, exclude: Companies,
+                     shared: set, found: Findings) -> dict:
     rows = list_of(data, "candidates", dict)
-    lane_names = {lane["name"] for lane in lanes if lane["name"]}
     if not rows:
         found.add("candidates", "no candidates", "add one row per company the lanes found")
-    seen: set = set()
-    fit_by_domain: dict = {}
-    kept = 0
+    judged = Companies(shared)
+    fit_of: dict[str, str] = {}
+    kept = known = 0
     for row in rows:
         domain = norm(text(row.get("domain")))
         if not domain or not valid_domain(domain):
             found.add("candidates", f"candidate domain {domain or '(blank)'} is not a domain", "give the company's domain, like example.com")
             continue
-        if domain in seen:
-            found.add("candidates", f"duplicate domain {domain}", "keep one row per company and list every lane that found it")
+        if judged.find(domain):
+            found.add("candidates", f"duplicate company {domain}", "keep one row per company (a subdomain is the same company)")
             continue
-        seen.add(domain)
+        judged.add(domain)
         marked = row.get("kept")
         if marked is not None and not isinstance(marked, bool):
-            fail_input("kept must be true or false")
+            fail_input("candidate kept must be true or false")
         fit = text(row.get("fit")).lower()
-        fit_by_domain[domain] = fit
+        fit_of[domain] = fit
         if fit not in FITS:
             found.add("candidates", f"{domain} fit is not yes, no or unsure", "judge every row yes, no or unsure")
             continue
-        if not isinstance(row.get("lanes"), (list, type(None))) or any(
-            not isinstance(n, str) for n in (row.get("lanes") or [])
-        ):
-            fail_input("candidate lanes must be a list of text")
-        found_by = [n.strip() for n in (row.get("lanes") or []) if n.strip()]
-        if not found_by:
-            found.add("candidates", f"{domain} names no lane", "say which lane found it")
-        for name in found_by:
-            if name not in lane_names:
-                found.add("candidates", f"{domain} names lane {name} that is not in lanes", "use a lane name from lanes, or add the lane")
-        if marked is True and fit != "yes":
-            found.add("candidates", f"{domain} is {fit} but counted as kept", "only a yes is kept; set kept to false or judge it again")
-        if marked is False and fit == "yes":
+        is_known = bool(seeds.find(domain) or exclude.find(domain))
+        keep = fit == "yes" and not is_known
+        if fit == "yes" and is_known:
+            known += 1
+        if marked is True and not keep:
+            why = "a seed or on exclude" if fit == "yes" else fit
+            found.add("candidates", f"{domain} is {why} but counted as kept",
+                      "only a yes that is not a seed and not on exclude is kept; set kept to false")
+        if marked is False and keep:
             found.add("candidates", f"{domain} is a yes but not counted as kept", "a yes is kept; set kept to true or change the judgment")
+        if keep:
+            kept += 1
         if fit != "yes":
             continue
-        kept += 1
-        if domain in exclude:
-            found.add("candidates", f"{domain} is on exclude", "drop it from the list: it is a customer, competitor or do-not-contact")
         evidence = row.get("evidence")
-        if not isinstance(evidence, dict):
-            found.add("candidates", f"{domain} is kept (fit yes) but has no evidence", "add evidence: the page url and the words on it that show fit, or judge it unsure")
+        if evidence is not None and not isinstance(evidence, dict):
+            fail_input("candidate evidence must be an object with url and quote")
+        if not evidence:
+            found.add("candidates", f"{domain} is a yes but has no evidence", "add evidence: the page url and the words on it that show fit, or judge it unsure")
             continue
-        if not URL_RE.match(text(evidence.get("url"))):
+        url, quote = evidence.get("url"), evidence.get("quote")
+        if any(v is not None and not isinstance(v, str) for v in (url, quote)):
+            fail_input("evidence url and quote must be text")
+        if not valid_url(text(url)):
             found.add("candidates", f"{domain} evidence url is not a web address", "give the full page address, starting with https://")
-        if words(text(evidence.get("quote"))) < MIN_EVIDENCE_WORDS:
+        if words(text(quote)) < MIN_EVIDENCE_WORDS:
             found.add("candidates", f"{domain} evidence has no quote of {MIN_EVIDENCE_WORDS} or more words", "copy the words on that page that show fit")
-    return {"kept": kept, "fit": fit_by_domain}
+
+    found_any = Companies(shared)
+    for lane in lanes:
+        for host in lane["found"]:
+            found_any.add(host)
+            if not judged.find(host):
+                found.add("candidates", f"{host} was found by lane {lane['name'] or '(unnamed)'} but has no judgment",
+                          "add a row for every company a lane found, judged yes, no or unsure")
+    for domain in fit_of:
+        if not found_any.find(domain):
+            found.add("candidates", f"{domain} was judged but no lane found it", "add it to the found list of the lane that returned it, or drop the row")
+    return {"kept": kept, "known": known, "fit": fit_of, "judged": judged, "found": found_any}
 
 
 def evaluate(data: dict) -> dict:
     found = Findings()
-    exclude = [norm(item) for item in list_of(data, "exclude", str) if norm(item)]
+    shared = {norm(s) for s in list_of(data, "shared_hosts", str) if norm(s)}
+    exclude = Companies(shared)
+    for item in list_of(data, "exclude", str):
+        if norm(item):
+            exclude.add(norm(item))
     dry_limit = setting(data, "dry_share", DEFAULT_DRY_SHARE, False)
-    seed_domains, holdout = check_seeds(data, found)
-    lanes = check_lanes(data, holdout, found)
-    cands = check_candidates(data, lanes, exclude, found)
+    seeds, holdout, names = check_seeds(data, shared, found)
+    lanes = check_lanes(data, holdout, names, shared, found)
+    cands = check_candidates(data, lanes, seeds, exclude, shared, found)
 
     missed: list[str] = []
     for domain in holdout:
-        fit = cands["fit"].get(domain)
-        if fit == "yes":
+        row = cands["judged"].find(domain)
+        fit = cands["fit"].get(row) if row else None
+        if fit == "yes" and cands["found"].find(domain):
             continue
         missed.append(domain)
-        state = f"was judged {fit}" if fit in FITS else "was not found"
+        if not cands["found"].find(domain):
+            state = "was not found by any lane"
+        else:
+            state = f"was judged {fit}" if fit in FITS else "has no judgment"
         found.add("recall", f"holdout seed {domain} {state}: the sweep is too narrow", "widen the lanes or loosen the filter, then run this again")
     recall = {"found": len(holdout) - len(missed), "total": len(holdout), "missed": missed}
 
@@ -346,11 +470,12 @@ def evaluate(data: dict) -> dict:
     dry = {"last_lane": last["name"] if last else None, "share": None, "limit": dry_limit, "ok": False}
     lane_problems = any(kind == "lanes" for kind in found.kinds())
     if last and not lane_problems and last["rows"]:
-        share = last["new_rows"] / last["rows"]
-        dry["share"] = round(share, 4)
-        dry["ok"] = share < dry_limit - 1e-9
+        share = Fraction(last["new_rows"], last["rows"])
+        dry["share"] = round(float(share), 4)
+        dry["ok"] = share < Fraction(str(dry_limit))  # exact: equal to the limit is not dry
         if not dry["ok"]:
-            found.add("dry", f"keep sweeping: lane {last['name']} added {percent(share)} new rows (the limit is {percent(dry_limit)}, a default)", "run another lane that searches a different way until a lane adds almost nothing new")
+            found.add("dry", f"keep sweeping: lane {last['name']} added {percent(float(share))} new companies (the limit is {percent(dry_limit)}, a default)",
+                      "run another lane that searches a different way until a lane adds almost nothing new")
 
     kinds = found.kinds()
     if not kinds:
@@ -366,6 +491,8 @@ def evaluate(data: dict) -> dict:
         "ok": ok,
         "verdict": verdict,
         "kept": cands["kept"] if ok else None,
+        "known": cands["known"] if ok else None,
+        "lanes": [{k: lane[k] for k in ("name", "rows", "new_rows")} for lane in lanes],
         "recall": recall,
         "dry": dry,
         "reasons": [f"{wrong}; {fix}" for _, wrong, fix in found.items],
@@ -376,8 +503,8 @@ def evaluate(data: dict) -> dict:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Check that a seeds-to-companies sweep is wide enough and evidenced.",
+    parser = QuietParser(
+        description="Check that a seeds-to-companies sweep is evidenced, re-finds its holdouts and has run dry.",
         epilog=EXAMPLE,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -396,9 +523,10 @@ def main() -> int:
         print(result["verdict"])
         if result["ok"]:
             recall, dry = result["recall"], result["dry"]
-            print(f"kept: {result['kept']} companies")
+            print(f"kept: {result['kept']} companies ({result['known']} seeds or excluded companies found again, not kept)")
             print(f"recall: {recall['found']}/{recall['total']} held-out seeds found")
-            print(f"dry: last lane {dry['last_lane']} added {percent(dry['share'])} new rows (limit {percent(dry['limit'])})")
+            print(f"dry: last lane {dry['last_lane']} added {percent(dry['share'])} new companies (limit {percent(dry['limit'])})")
+            print("This checks the recorded sweep. It cannot show no market segment was missed.")
         for wrong, fix in zip(wrongs, result["fixes"]):
             print(f"- {wrong} → {fix}")
         print(f"Next: {result['next']}")

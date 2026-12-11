@@ -62,7 +62,7 @@ Swap `claude-code` for `cursor`, `codex`, `grok`, `github-copilot`, `windsurf`, 
 
 ## Build the company list first: `seeds` mode
 
-Start from about ten companies you already know are a good fit, hold two back, sweep several different searches for lookalikes, judge every row on evidence, and stop when a new lane adds almost nothing. The proof the sweep is wide enough is recall: it has to find the seeds you held back.
+Start from about ten companies you already know are a good fit, hold two back, sweep several different searches for lookalikes, judge every row on evidence, and stop when a new lane adds almost nothing. Each lane records the companies it found, so the counts come from the record. The sweep has to re-find the seeds you held back. That is a check, not proof the list is complete: it cannot show no part of the market was missed.
 
 ```bash
 cd skills/who-to-contact
@@ -90,7 +90,7 @@ The good draft exits 0 and prints a list score from a signal. The title-only dra
 | `skills/who-to-contact/scripts/score.py` | The scorer. Exit 0 scored, 1 refused, 2 unreadable input. |
 | `skills/who-to-contact/examples/` | Good, hold, title-only, and persona-label drafts. |
 | `skills/who-to-contact/modes/seeds.md` | The `seeds` mode: known-good customers to a qualified company list. |
-| `skills/who-to-contact/scripts/score_seeds.py` | Checks `gtm/seeds.json`: seeds, held-out recall, evidence, a dry last lane. Exit 0 pass, 1 refused or keep sweeping, 2 unreadable input. |
+| `skills/who-to-contact/scripts/score_seeds.py` | Checks `gtm/seeds.json`: seeds, held-out recall, evidence, a judgment for every company found, and a dry last lane. Exit 0 pass, 1 refused or keep sweeping, 2 unreadable input. |
 | `.claude-plugin/` | Plugin and marketplace manifests for Claude Code, and the plugin icon. |
 | `tests/` | `python3 -m unittest discover -s tests` |
 

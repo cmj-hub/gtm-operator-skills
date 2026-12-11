@@ -22,11 +22,13 @@
     },
     {
       "domain": "holdout-one.example",
-      "why": "Fictional: sells records software to small clinics with the same outbound motion"
+      "why": "Fictional: sells records software to small clinics with the same outbound motion",
+      "name": "Holdout One"
     },
     {
       "domain": "holdout-two.example",
-      "why": "Fictional: sells payments tooling to clinic groups, same stage and buyer"
+      "why": "Fictional: sells payments tooling to clinic groups, same stage and buyer",
+      "name": "Holdout Two"
     }
   ],
   "holdout": [
@@ -47,8 +49,18 @@
         "harbor-ledger.example",
         "tidewell.example"
       ],
-      "rows": 40,
-      "new_rows": 40
+      "found": [
+        "harbor-ledger.example",
+        "tidewell.example",
+        "quillmark.example",
+        "holdout-one.example",
+        "lookalike-0.example",
+        "lookalike-1.example",
+        "lookalike-2.example",
+        "lookalike-3.example",
+        "lookalike-4.example",
+        "wrong-size.example"
+      ]
     },
     {
       "name": "same-tools",
@@ -57,8 +69,18 @@
         "quillmark.example",
         "brightfield.example"
       ],
-      "rows": 30,
-      "new_rows": 12
+      "found": [
+        "quillmark.example",
+        "holdout-one.example",
+        "lookalike-5.example",
+        "lookalike-6.example",
+        "lookalike-7.example",
+        "unclear-motion.example",
+        "lookalike-0.example",
+        "lookalike-1.example",
+        "lookalike-2.example",
+        "lookalike-3.example"
+      ]
     },
     {
       "name": "same-hiring",
@@ -67,16 +89,25 @@
         "first outbound sales hire",
         "copperline.example"
       ],
-      "rows": 25,
-      "new_rows": 2
+      "found": [
+        "lookalike-0.example",
+        "lookalike-1.example",
+        "lookalike-2.example",
+        "lookalike-3.example",
+        "lookalike-4.example",
+        "lookalike-5.example",
+        "lookalike-6.example",
+        "lookalike-7.example",
+        "harbor-ledger.example",
+        "tidewell.example",
+        "quillmark.example",
+        "holdout-two.example"
+      ]
     }
   ],
   "candidates": [
     {
       "domain": "harbor-ledger.example",
-      "lanes": [
-        "same-description"
-      ],
       "fit": "yes",
       "evidence": {
         "url": "https://harbor-ledger.example/about",
@@ -85,9 +116,6 @@
     },
     {
       "domain": "tidewell.example",
-      "lanes": [
-        "same-description"
-      ],
       "fit": "yes",
       "evidence": {
         "url": "https://tidewell.example/about",
@@ -96,9 +124,6 @@
     },
     {
       "domain": "quillmark.example",
-      "lanes": [
-        "same-description"
-      ],
       "fit": "yes",
       "evidence": {
         "url": "https://quillmark.example/about",
@@ -107,9 +132,6 @@
     },
     {
       "domain": "holdout-one.example",
-      "lanes": [
-        "same-tools"
-      ],
       "fit": "yes",
       "evidence": {
         "url": "https://holdout-one.example/about",
@@ -118,9 +140,6 @@
     },
     {
       "domain": "holdout-two.example",
-      "lanes": [
-        "same-hiring"
-      ],
       "fit": "yes",
       "evidence": {
         "url": "https://holdout-two.example/about",
@@ -129,9 +148,6 @@
     },
     {
       "domain": "lookalike-0.example",
-      "lanes": [
-        "same-tools"
-      ],
       "fit": "yes",
       "evidence": {
         "url": "https://lookalike-0.example/about",
@@ -140,9 +156,6 @@
     },
     {
       "domain": "lookalike-1.example",
-      "lanes": [
-        "same-tools"
-      ],
       "fit": "yes",
       "evidence": {
         "url": "https://lookalike-1.example/about",
@@ -151,9 +164,6 @@
     },
     {
       "domain": "lookalike-2.example",
-      "lanes": [
-        "same-tools"
-      ],
       "fit": "yes",
       "evidence": {
         "url": "https://lookalike-2.example/about",
@@ -162,9 +172,6 @@
     },
     {
       "domain": "lookalike-3.example",
-      "lanes": [
-        "same-tools"
-      ],
       "fit": "yes",
       "evidence": {
         "url": "https://lookalike-3.example/about",
@@ -173,9 +180,6 @@
     },
     {
       "domain": "lookalike-4.example",
-      "lanes": [
-        "same-tools"
-      ],
       "fit": "yes",
       "evidence": {
         "url": "https://lookalike-4.example/about",
@@ -184,9 +188,6 @@
     },
     {
       "domain": "lookalike-5.example",
-      "lanes": [
-        "same-tools"
-      ],
       "fit": "yes",
       "evidence": {
         "url": "https://lookalike-5.example/about",
@@ -195,9 +196,6 @@
     },
     {
       "domain": "lookalike-6.example",
-      "lanes": [
-        "same-tools"
-      ],
       "fit": "yes",
       "evidence": {
         "url": "https://lookalike-6.example/about",
@@ -206,9 +204,6 @@
     },
     {
       "domain": "lookalike-7.example",
-      "lanes": [
-        "same-tools"
-      ],
       "fit": "yes",
       "evidence": {
         "url": "https://lookalike-7.example/about",
@@ -217,16 +212,10 @@
     },
     {
       "domain": "wrong-size.example",
-      "lanes": [
-        "same-hiring"
-      ],
       "fit": "no"
     },
     {
       "domain": "unclear-motion.example",
-      "lanes": [
-        "same-hiring"
-      ],
       "fit": "unsure"
     }
   ]

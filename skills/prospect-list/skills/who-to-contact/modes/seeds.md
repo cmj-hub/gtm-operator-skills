@@ -1,6 +1,8 @@
 # Seeds: from known-good customers to a qualified company list
 
-Builds the company list that signals attach to. You start from companies you already know are a good fit, sweep several different searches for lookalikes, judge every row on evidence, and stop when a new search adds almost nothing. The scorer checks the sweep. It does not run the searches, and it does not judge fit.
+Builds the company list that signals attach to. You start from companies you already know are a good fit, sweep several different searches for lookalikes, judge every row on evidence, and stop when a new search adds almost nothing. The scorer checks the recorded sweep. It does not run the searches, and it does not judge fit.
+
+What a pass shows is limited. The record is consistent, every kept company has evidence, the sweep re-found the seeds you held back, and the last lane stopped adding companies. It does not show the searches happened as written, or that no part of the market was missed. Two held-out seeds can both be found while a whole segment is absent. Say so when you report the list.
 
 Companies, not people. People come later, in the main skill.
 
@@ -25,9 +27,15 @@ Companies, not people. People come later, in the main skill.
 
 Ask for about ten companies the operator already knows are a good fit. Five is the default floor. For each, write the domain and one line on why it fits: the buyer, the size, the motion. A seed with no reason teaches the search nothing.
 
-Then hold back at least two seeds. Never use them as a search input, in any lane. They are the test. If the sweep finds them anyway, it is wide enough to find companies you do not know about. If it misses them, it is too narrow. Choose the holdout before the first search so nobody picks it after seeing the results.
+Then hold back at least two seeds. Never use them in a search, in any lane: not as an input, not in the description of what was searched, not by name. They are a check. If the sweep misses them, it is too narrow. If it finds them, that is a good sign, not proof: they are two companies, and they only stand for the parts of the market they come from. Hold back seeds that differ from each other, so the check covers more than one kind of customer. Choose the holdout before the first search so nobody picks it after seeing the results.
 
-Also collect `exclude`: existing customers, competitors, and anyone on a do-not-contact list. Kept companies are checked against it.
+Give each held-out seed a `name` (the company name). The scorer then catches the name in a lane's search text as well as the domain. Without a name it can only catch the domain, a parent of it or a subdomain of it.
+
+If a holdout is missed and you change the lanes or the filter to find it, that holdout has now shaped the search. Move it into the inputs, hold back two different seeds, and note the swap in the report.
+
+Also collect `exclude`: existing customers, competitors, and anyone on a do-not-contact list. Seeds and excluded companies are never kept, even when a lane finds them. A held-out seed that is also a customer still counts for recall.
+
+A subdomain is the same company as its parent (app.acme.example is acme.example) for duplicates, exclusions and holdouts. If a parent is a platform whose subdomains are separate companies, list it in `shared_hosts`.
 
 ## Step 2: fingerprint the seeds
 
@@ -44,9 +52,11 @@ Turn the fingerprint into several lanes. A lane is one way of searching, differe
 - by what they do this quarter (the same role being hired, the same kind of announcement)
 - by who looks like the seeds (similar-company search from one or two seeds)
 
-For each lane write down: its name, what was searched, which inputs were used, how many rows came back, and how many of those no earlier lane had (`new_rows`). Three lanes is the default floor. Keep adding lanes until one comes back dry.
+Before the first lane, write the lane plan: which lanes you will run and which part of the market each one covers. Run every planned lane. A narrow lane can come back dry while a planned lane would still add many companies, so the dry check means something only after the plan has run.
 
-Never put a holdout seed in a lane's inputs, not even inside a phrase like "companies like X".
+For each lane write down: its name, what was searched (`searched`), which inputs were used (`inputs`), and every company it returned, by domain (`found`). The scorer counts the rows and the new rows (companies no earlier lane found) from `found`, in lane order. Never type the counts. Three lanes is the default floor. Keep adding lanes until the last one comes back dry.
+
+Never put a holdout seed in a lane's search, not even inside a phrase like "companies like X".
 
 ## Step 4: judge every row
 
@@ -55,9 +65,9 @@ Give every company one `fit`: `yes`, `no` or `unsure`. A cheap classifier or a q
 - `url`: the page where you saw it
 - `quote`: the words on that page that show fit (at least three words, copied, not paraphrased)
 
-If you cannot point to the page, the row is not a `yes`. Mark it `unsure` and leave it out of the count. An `unsure` row is never kept. A company found by two lanes is one row that lists both lanes.
+If you cannot point to the page, the row is not a `yes`. Mark it `unsure` and leave it out of the count. An `unsure` row is never kept. A company found by two lanes is one row. Every company in any lane's `found` needs a row, and every row must be in some lane's `found`.
 
-Drop anyone on `exclude` from the kept list.
+A seed or an excluded company that comes back is judged like any other (a held-out seed must be judged `yes` to count for recall), but it is not kept.
 
 ## Step 5: write the draft and score it
 
@@ -73,12 +83,12 @@ Settable defaults, all at the top of the file: `min_seeds` (5), `min_lanes` (3),
 
 | Result | Exit | What it means | What to do |
 | --- | --- | --- | --- |
-| a qualified company list | 0 | Seeds, holdout, evidence and a dry last lane all check out. | Go to the `Next:` line. |
+| a qualified company list | 0 | The record is consistent, kept companies have evidence, the holdout was re-found and the last lane is dry. Not proof that no segment was missed. | Go to the `Next:` line. |
 | a sweep that is too narrow | 1 | A held-out seed was not found, or was judged `no` or `unsure`. | Widen the lanes or loosen the filter. The scorer names the held-out seed it missed. Do not move the holdout. |
-| keep sweeping | 1 | The last lane still added 10% or more new rows. | Run another lane that searches a different way. |
-| a sweep that is not ready | 1 | Missing evidence, a duplicate, an excluded company kept, or no holdout. | Fix each `- what is wrong → what to change` line. |
+| keep sweeping | 1 | The last lane still added 10% or more new companies. | Run another lane that searches a different way. |
+| a sweep that is not ready | 1 | Missing evidence, a duplicate, a found company with no judgment, a holdout in a search, or no holdout. | Fix each `- what is wrong → what to change` line. |
 
-If a held-out seed was judged `no`, the filter is wrong: a known-good company failed it. Loosen the filter, then rejudge the rows.
+If a held-out seed was judged `no`, the filter is wrong: a known-good company failed it. Loosen the filter, then rejudge the rows, and hold out fresh seeds for the next run (Step 1).
 
 ## What this mode will not do
 
