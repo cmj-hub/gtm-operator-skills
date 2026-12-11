@@ -42,7 +42,7 @@ As a Claude Code plugin:
 /plugin install qualify-before-enrich@claude-qualify-before-enrich
 ```
 
-The skill loads as `/qualify-before-enrich:qualify-before-enrich`. Hand it a list, or run `/qualify-before-enrich:qualify-before-enrich score` on `gtm/qualify.json`.
+The skill loads as `/qualify-before-enrich:qualify-before-enrich`. Hand it a list, run `/qualify-before-enrich:qualify-before-enrich score` on `gtm/qualify.json`, or run `/qualify-before-enrich:qualify-before-enrich tune` to check a yes/no fit question on labelled batches before it runs over the whole list.
 
 For every agent host the skills installer knows:
 
@@ -79,9 +79,29 @@ The good draft exits 0 and prints which rows may take a finder. The fail-icp dra
 | --- | --- |
 | `skills/qualify-before-enrich/SKILL.md` | The skill: ICP gate, banned list, checklist, worked example. |
 | `skills/qualify-before-enrich/scripts/score.py` | The scorer. Exit 0 scored, 1 refused, 2 unreadable. |
-| `skills/qualify-before-enrich/examples/` | Good, drop, fail-icp, and missing-fields drafts. |
+| `skills/qualify-before-enrich/modes/tune.md` | The `tune` mode: pick 10 rows, get labels, fix the question, scale after two clean rounds. |
+| `skills/qualify-before-enrich/scripts/score_tune.py` | The tune scorer for `gtm/fit-tune.json`. Exit 0 ready to scale, 1 refused, 2 unreadable. |
+| `skills/qualify-before-enrich/examples/` | Good, drop, fail-icp, and missing-fields drafts, plus a ready and a not-ready fit-tune draft. |
+| `evals/` | Two model-graded cases: the tune routing and a near miss. |
 | `.claude-plugin/` | Plugin and marketplace manifests for Claude Code. |
 | `tests/` | `python3 -m unittest discover -s tests` |
+
+## Tune a fit question before it scales
+
+Some fit calls cannot be made from fields: "is this a deposit-taking bank, not a lender or a vendor?" You write a yes/no question and a cheap classifier answers it for every row. A question wrong on 2 of 10 rows is wrong on 200 of 1,000, so check it first. In `tune` mode:
+
+1. Run the question on 10 fresh rows (a mix of likely yes, likely no and borderline).
+2. You label the same 10, one batch at a time.
+3. Fix the question where you and the classifier disagree, then run 10 fresh rows again.
+4. Scale only after two clean rounds in a row.
+
+```bash
+python3 skills/qualify-before-enrich/scripts/score_tune.py --file skills/qualify-before-enrich/examples/fit-tune-not-ready.json
+# - three-3.example: answered yes, labelled no → tighten the yes/no description for this case
+# - round 3 agreement 90% is under the floor of 100% → fix the question from the disagreements, then run a fresh batch
+```
+
+Ready means the last two rounds each have at least 10 labelled rows (a default, settable with `min_rows`), both reach the agreement floor (default 100%, settable with `agreement_floor`), used the same question version, and together hold at least 2 `no` and 2 `yes` labels. An `unsure` answer counts as a disagreement. Any cheap yes/no classifier works; the scorer only checks agreement with you. The examples are fictional.
 
 ## What this pack will not do
 

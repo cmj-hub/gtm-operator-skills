@@ -1,0 +1,206 @@
+{
+  "note": "Fictional example. Every company is made up and uses a reserved .example domain.",
+  "question": {
+    "text": "Is this company a deposit-taking bank?",
+    "yes": "It holds customer deposits and is licensed as a bank or credit union.",
+    "no": "A lender that takes no deposits, a vendor that sells to banks, a broker, a fintech app or anything else.",
+    "version": "v2"
+  },
+  "rounds": [
+    {
+      "question_version": "v1",
+      "rows": [
+        {
+          "domain": "one-1.example",
+          "answer": "yes",
+          "label": "yes",
+          "probability": 0.93
+        },
+        {
+          "domain": "one-2.example",
+          "answer": "yes",
+          "label": "yes",
+          "probability": 0.88
+        },
+        {
+          "domain": "one-3.example",
+          "answer": "yes",
+          "label": "no",
+          "probability": 0.71
+        },
+        {
+          "domain": "one-4.example",
+          "answer": "no",
+          "label": "no",
+          "probability": 0.9
+        },
+        {
+          "domain": "one-5.example",
+          "answer": "no",
+          "label": "no",
+          "probability": 0.84
+        },
+        {
+          "domain": "one-6.example",
+          "answer": "yes",
+          "label": "no",
+          "probability": 0.66
+        },
+        {
+          "domain": "one-7.example",
+          "answer": "no",
+          "label": "no",
+          "probability": 0.92
+        },
+        {
+          "domain": "one-8.example",
+          "answer": "unsure",
+          "label": "yes",
+          "probability": 0.5
+        },
+        {
+          "domain": "one-9.example",
+          "answer": "yes",
+          "label": "yes",
+          "probability": 0.95
+        },
+        {
+          "domain": "one-10.example",
+          "answer": "no",
+          "label": "no",
+          "probability": 0.8
+        }
+      ]
+    },
+    {
+      "question_version": "v2",
+      "rows": [
+        {
+          "domain": "two-1.example",
+          "answer": "yes",
+          "label": "yes",
+          "probability": 0.9
+        },
+        {
+          "domain": "two-2.example",
+          "answer": "no",
+          "label": "no",
+          "probability": 0.85
+        },
+        {
+          "domain": "two-3.example",
+          "answer": "yes",
+          "label": "yes",
+          "probability": 0.94
+        },
+        {
+          "domain": "two-4.example",
+          "answer": "no",
+          "label": "no",
+          "probability": 0.9
+        },
+        {
+          "domain": "two-5.example",
+          "answer": "yes",
+          "label": "yes",
+          "probability": 0.87
+        },
+        {
+          "domain": "two-6.example",
+          "answer": "no",
+          "label": "no",
+          "probability": 0.91
+        },
+        {
+          "domain": "two-7.example",
+          "answer": "yes",
+          "label": "yes",
+          "probability": 0.89
+        },
+        {
+          "domain": "two-8.example",
+          "answer": "no",
+          "label": "no",
+          "probability": 0.83
+        },
+        {
+          "domain": "two-9.example",
+          "answer": "yes",
+          "label": "yes",
+          "probability": 0.92
+        },
+        {
+          "domain": "two-10.example",
+          "answer": "no",
+          "label": "no",
+          "probability": 0.88
+        }
+      ]
+    },
+    {
+      "question_version": "v2",
+      "rows": [
+        {
+          "domain": "three-1.example",
+          "answer": "no",
+          "label": "no",
+          "probability": 0.9
+        },
+        {
+          "domain": "three-2.example",
+          "answer": "yes",
+          "label": "yes",
+          "probability": 0.93
+        },
+        {
+          "domain": "three-3.example",
+          "answer": "yes",
+          "label": "no",
+          "probability": 0.62
+        },
+        {
+          "domain": "three-4.example",
+          "answer": "yes",
+          "label": "yes",
+          "probability": 0.9
+        },
+        {
+          "domain": "three-5.example",
+          "answer": "no",
+          "label": "no",
+          "probability": 0.9
+        },
+        {
+          "domain": "three-6.example",
+          "answer": "yes",
+          "label": "yes",
+          "probability": 0.88
+        },
+        {
+          "domain": "three-7.example",
+          "answer": "no",
+          "label": "no",
+          "probability": 0.84
+        },
+        {
+          "domain": "three-8.example",
+          "answer": "yes",
+          "label": "yes",
+          "probability": 0.95
+        },
+        {
+          "domain": "three-9.example",
+          "answer": "no",
+          "label": "no",
+          "probability": 0.89
+        },
+        {
+          "domain": "three-10.example",
+          "answer": "yes",
+          "label": "yes",
+          "probability": 0.91
+        }
+      ]
+    }
+  ]
+}

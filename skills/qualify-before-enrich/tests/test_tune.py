@@ -1,0 +1,326 @@
+#!/usr/bin/env python3
+"""score_tune.py: a fit question is scaled only after two clean rounds in a row."""
+
+import importlib.util
+import json
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SKILL = ROOT / "skills" / "qualify-before-enrich"
+EXAMPLES = SKILL / "examples"
+SCRIPT = SKILL / "scripts" / "score_tune.py"
+CANARY = "canary-secret-xyz"
+NEXT_FIX = "Next: fix the lines above, run the question on a fresh batch, and run this again."
+
+spec = importlib.util.spec_from_file_location("score_tune", SCRIPT)
+tune = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tune)
+
+QUESTION = {
+    "text": "Is this company a deposit-taking bank?",
+    "yes": "It holds customer deposits and is licensed as a bank.",
+    "no": "A lender, a vendor to banks, a broker or anything else.",
+    "version": "v2",
+}
+
+
+def make_rows(prefix, yes=5, no=5, wrong=()):
+    """Ten labelled rows. Indexes in `wrong` get the opposite answer."""
+    rows = []
+    for i in range(yes + no):
+        label = "yes" if i < yes else "no"
+        answer = label
+        if i in wrong:
+            answer = "no" if label == "yes" else "yes"
+        rows.append({"domain": f"{prefix}{i}.example", "answer": answer, "label": label})
+    return rows
+
+
+def rnd(prefix, version="v2", **kw):
+    return {"question_version": version, "rows": make_rows(prefix, **kw)}
+
+
+def draft(**changes):
+    data = {"question": dict(QUESTION), "rounds": [rnd("a"), rnd("b")]}
+    data.update(changes)
+    return data
+
+
+def reasons(data):
+    return tune.check(data)["reasons"]
+
+
+def has(data, prefix):
+    return any(r.startswith(prefix) for r in reasons(data))
+
+
+def run(args, stdin=None):
+    return subprocess.run([sys.executable, str(SCRIPT), *args], input=stdin,
+                          capture_output=True, text=True, timeout=10)
+
+
+def score(obj, *extra):
+    return run(["--stdin", *extra], stdin=json.dumps(obj))
+
+
+class Question(unittest.TestCase):
+    def test_good_question_passes(self):
+        self.assertTrue(tune.check(draft())["ok"], reasons(draft()))
+
+    def test_missing_question(self):
+        data = draft()
+        del data["question"]
+        self.assertTrue(has(data, "missing question"))
+
+    def test_missing_descriptions(self):
+        for key in ("yes", "no"):
+            q = dict(QUESTION)
+            q[key] = ""
+            self.assertTrue(has(draft(question=q), f"missing {key} description"), key)
+
+    def test_open_question_refused(self):
+        for text in ("Which industry is this company in?", "What does this company sell?",
+                     "Describe the company", "How many staff does it have?"):
+            q = dict(QUESTION, text=text)
+            self.assertTrue(has(draft(question=q), "not a yes or no question"), text)
+
+    def test_two_things_at_once_refused(self):
+        for text in ("Is this company a bank and does it hold deposits?",
+                     "Is this company a bank or is it a credit union?",
+                     "Is this a bank? Does it hold deposits?",
+                     "Is this company both a bank and licensed in Canada?"):
+            q = dict(QUESTION, text=text)
+            self.assertTrue(has(draft(question=q), "asks about two things"), text)
+
+    def test_one_thing_with_or_in_the_description_is_fine(self):
+        q = dict(QUESTION, text="Is this company a deposit-taking bank, not a lender or a vendor?")
+        self.assertFalse(has(draft(question=q), "asks about two things"))
+
+    def test_same_yes_and_no_description_refused(self):
+        q = dict(QUESTION, no=QUESTION["yes"])
+        self.assertTrue(has(draft(question=q), "yes and no descriptions are the same"))
+
+
+class Rounds(unittest.TestCase):
+    def test_no_rounds(self):
+        self.assertTrue(has(draft(rounds=[]), "no rounds"))
+
+    def test_one_round_is_not_enough(self):
+        self.assertTrue(has(draft(rounds=[rnd("a")]), "only 1 round"))
+
+    def test_too_few_labelled_rows(self):
+        data = draft(rounds=[rnd("a"), rnd("b", yes=3, no=3)])
+        self.assertTrue(has(data, "round 2 has 6 labelled rows"))
+
+    def test_unlabelled_rows_do_not_count(self):
+        second = rnd("b")
+        for row in second["rows"][:3]:
+            row["label"] = None
+        self.assertTrue(has(draft(rounds=[rnd("a"), second]), "round 2 has 7 labelled rows"))
+
+    def test_agreement_floor_default_is_100(self):
+        data = draft(rounds=[rnd("a"), rnd("b", wrong=(0,))])
+        self.assertTrue(has(data, "round 2 agreement 90%"))
+
+    def test_agreement_floor_is_settable(self):
+        data = draft(rounds=[rnd("a"), rnd("b", wrong=(0,))], agreement_floor=0.9)
+        self.assertTrue(tune.check(data)["ok"], reasons(data))
+
+    def test_min_rows_is_settable(self):
+        data = draft(rounds=[rnd("a", yes=3, no=3), rnd("b", yes=3, no=3)], min_rows=6)
+        self.assertTrue(tune.check(data)["ok"], reasons(data))
+
+    def test_unsure_counts_as_disagreement(self):
+        second = rnd("b")
+        second["rows"][0]["answer"] = "unsure"
+        result = tune.check(draft(rounds=[rnd("a"), second]))
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["rounds"][1]["disagreements"],
+                         [{"domain": "b0.example", "answered": "unsure", "labelled": "yes"}])
+
+    def test_earlier_disagreement_does_not_block(self):
+        data = draft(rounds=[rnd("x", version="v1", wrong=(0, 1)), rnd("a"), rnd("b")])
+        self.assertTrue(tune.check(data)["ok"], reasons(data))
+
+    def test_clean_rounds_must_be_the_last_two_in_a_row(self):
+        data = draft(rounds=[rnd("a"), rnd("b"), rnd("c", wrong=(0,))])
+        self.assertTrue(has(data, "round 3 agreement"))
+
+    def test_different_versions_refused(self):
+        data = draft(rounds=[rnd("a", version="v1"), rnd("b", version="v2")])
+        self.assertTrue(has(data, "last two rounds used different question versions"))
+
+    def test_question_text_stands_in_for_a_version(self):
+        a = {"question": "Is it a bank?", "rows": make_rows("a")}
+        b = {"question": "Is it a deposit-taking bank?", "rows": make_rows("b")}
+        data = draft(rounds=[a, b])
+        data["question"].pop("version")
+        self.assertTrue(has(data, "last two rounds used different question versions"))
+        same = draft(rounds=[a, {"question": "Is it a bank?", "rows": make_rows("b")}])
+        same["question"].pop("version")
+        same["question"]["text"] = "Is it a bank?"
+        self.assertTrue(tune.check(same)["ok"], reasons(same))
+
+    def test_round_without_a_version_refused(self):
+        second = rnd("b")
+        del second["question_version"]
+        self.assertTrue(has(draft(rounds=[rnd("a"), second]), "round 2 names no question version"))
+
+    def test_tested_version_must_be_the_current_question(self):
+        data = draft(rounds=[rnd("a", version="v1"), rnd("b", version="v1")])
+        self.assertTrue(has(data, "the question is v2 but the last two rounds tested v1"))
+
+    def test_repeated_domains_refused(self):
+        data = draft(rounds=[rnd("a"), rnd("a")])
+        self.assertTrue(has(data, "round 2 repeats"))
+
+    def test_duplicate_domain_in_a_round_refused(self):
+        second = rnd("b")
+        second["rows"][1]["domain"] = second["rows"][0]["domain"]
+        self.assertTrue(has(draft(rounds=[rnd("a"), second]), "round 2 lists"))
+
+    def test_only_yeses_cannot_show_false_positives(self):
+        data = draft(rounds=[rnd("a", yes=10, no=0), rnd("b", yes=10, no=0)])
+        self.assertTrue(has(data, "only 0 no labels"))
+
+    def test_only_nos_refused(self):
+        data = draft(rounds=[rnd("a", yes=0, no=10), rnd("b", yes=1, no=9)])
+        self.assertTrue(has(data, "only 1 yes label"))
+
+    def test_balance_counts_both_rounds_together(self):
+        data = draft(rounds=[rnd("a", yes=9, no=1), rnd("b", yes=9, no=1)])
+        self.assertTrue(tune.check(data)["ok"], reasons(data))
+
+    def test_every_reason_has_a_fix(self):
+        result = tune.check(draft(rounds=[rnd("a", yes=10, no=0, wrong=(0,))]))
+        self.assertTrue(result["reasons"])
+        self.assertEqual(len(result["reasons"]), len(result["fixes"]))
+        self.assertNotIn("rewrite that line", result["fixes"])
+
+
+class Cli(unittest.TestCase):
+    def test_ready_example_passes(self):
+        result = run(["--file", str(EXAMPLES / "fit-tune-ready.json")])
+        self.assertEqual(result.returncode, 0, result.stdout)
+        lines = result.stdout.strip().splitlines()
+        self.assertIn("deposit-taking bank", result.stdout)
+        self.assertIn("round 1", result.stdout)
+        self.assertIn("round 3", result.stdout)
+        self.assertTrue(lines[-1].startswith("Next: run this question over the full list"), lines[-1])
+        self.assertIn("ICP field check", lines[-1])
+        self.assertIn("before any paid lookup", lines[-1])
+
+    def test_not_ready_example_refuses(self):
+        result = run(["--file", str(EXAMPLES / "fit-tune-not-ready.json")])
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("→ tighten the yes/no description for this case", result.stdout)
+        self.assertIn("refused:", result.stdout)
+        self.assertEqual(result.stdout.strip().splitlines()[-1], NEXT_FIX)
+
+    def test_disagreement_line_shape(self):
+        second = rnd("b")
+        second["rows"][0]["answer"] = "no"
+        result = score(draft(rounds=[rnd("a"), second]))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("- b0.example: answered no, labelled yes → tighten the yes/no description for this case",
+                      result.stdout)
+        self.assertIn("round 2 (v2): 10 labelled, 9 agree (90%)", result.stdout)
+
+    def test_refusal_lines_read_what_and_change(self):
+        result = score(draft(rounds=[rnd("a")]))
+        reason_lines = [ln for ln in result.stdout.splitlines() if ln.startswith("- ") and " → " in ln]
+        self.assertTrue(reason_lines)
+
+    def test_json_output(self):
+        result = score(draft(), "--json")
+        self.assertEqual(result.returncode, 0)
+        out = json.loads(result.stdout)
+        self.assertTrue(out["ok"])
+        self.assertEqual(len(out["rounds"]), 2)
+        self.assertEqual(out["rounds"][0]["agreement"], 1.0)
+        self.assertTrue(out["next"].startswith("Next: run this question over the full list"))
+
+    def test_json_refusal(self):
+        out = json.loads(score(draft(rounds=[rnd("a")]), "--json").stdout)
+        self.assertFalse(out["ok"])
+        self.assertEqual(len(out["reasons"]), len(out["fixes"]))
+
+
+class BadInput(unittest.TestCase):
+    def assert_bad(self, result):
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertNotIn(CANARY, result.stdout + result.stderr)
+        self.assertNotIn("Traceback", result.stdout + result.stderr)
+
+    def test_missing_file(self):
+        self.assert_bad(run(["--file", f"/nonexistent/{CANARY}.json"]))
+
+    def test_broken_json(self):
+        self.assert_bad(run(["--stdin"], stdin=f"{{ {CANARY}"))
+
+    def test_not_an_object(self):
+        self.assert_bad(run(["--stdin"], stdin=json.dumps([CANARY])))
+
+    def test_no_input_flag(self):
+        self.assert_bad(run([]))
+
+    def test_both_flags(self):
+        self.assert_bad(run(["--stdin", "--file", "x.json"], stdin="{}"))
+
+    def test_not_utf8(self):
+        result = subprocess.run([sys.executable, str(SCRIPT), "--stdin"], input=b"\xff\xfe" + CANARY.encode(),
+                                capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 2)
+        self.assertNotIn(CANARY.encode(), result.stdout + result.stderr)
+
+    def test_wrong_types_never_echo_the_value(self):
+        bad = [
+            draft(question=CANARY),
+            draft(question=dict(QUESTION, text=[CANARY])),
+            draft(rounds=CANARY),
+            draft(rounds=[CANARY]),
+            draft(rounds=[{"question_version": "v2", "rows": CANARY}]),
+            draft(rounds=[{"question_version": "v2", "rows": [CANARY]}]),
+            draft(rounds=[{"question_version": ["v2", CANARY], "rows": []}]),
+            draft(rounds=[{"question_version": "v2", "rows": [{"domain": CANARY, "answer": CANARY, "label": "yes"}]}]),
+            draft(rounds=[{"question_version": "v2", "rows": [{"domain": "a.example", "answer": "yes", "label": CANARY}]}]),
+            draft(rounds=[{"question_version": "v2", "rows": [{"domain": 7, "answer": "yes", "label": "yes"}]}]),
+            draft(rounds=[{"question_version": "v2", "rows": [{"domain": "a.example", "label": "yes"}]}]),
+            draft(rounds=[{"question_version": "v2", "rows": [{"domain": "a.example", "answer": "yes", "label": "yes",
+                                                              "probability": CANARY}]}]),
+            draft(rounds=[{"question_version": "v2", "rows": [{"domain": "a.example", "answer": "yes", "label": "yes",
+                                                              "probability": 1.5}]}]),
+            draft(rounds=[{"question_version": "v2", "rows": [{"domain": f"a\n{CANARY}", "answer": "yes",
+                                                              "label": "yes"}]}]),
+            draft(min_rows=CANARY),
+            draft(min_rows=0),
+            draft(min_rows=True),
+            draft(agreement_floor=CANARY),
+            draft(agreement_floor=0),
+            draft(agreement_floor=1.5),
+        ]
+        for obj in bad:
+            self.assert_bad(score(obj))
+
+    def test_file_content_never_echoed(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "bad.json"
+            path.write_text(json.dumps({"question": CANARY}), encoding="utf-8")
+            self.assert_bad(run(["--file", str(path)]))
+
+
+class Examples(unittest.TestCase):
+    def test_examples_use_reserved_domains_only(self):
+        for name in ("fit-tune-ready.json", "fit-tune-not-ready.json"):
+            data = json.loads((EXAMPLES / name).read_text(encoding="utf-8"))
+            for rnd_ in data["rounds"]:
+                for row in rnd_["rows"]:
+                    self.assertTrue(row["domain"].endswith(".example"), row["domain"])
+
+
+if __name__ == "__main__":
+    unittest.main()

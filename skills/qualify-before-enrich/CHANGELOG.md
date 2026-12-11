@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased: tune mode
+
+### Added
+- `tune` mode and `skills/qualify-before-enrich/scripts/score_tune.py`: check a yes/no fit question on labelled batches before it runs over a whole list. Refuses a question that is not answerable yes or no or asks about two things; per round it reports labelled rows, agreement and each disagreement; ready to scale only when the last two rounds each reach the labelled-rows minimum (default 10) and the agreement floor (default 100%), used the same question version, cover different companies and together hold at least 2 `no` and 2 `yes` labels. `unsure` counts as a disagreement. Both cut-offs are settable defaults.
+- Draft `gtm/fit-tune.json`; examples `fit-tune-ready.json` and `fit-tune-not-ready.json`; tests `tests/test_tune.py`; evals `tune-two-clean-rounds` and `near-miss-icp-field-check`.
+- `SKILL.md` routes `tune`, with the `argument-hint` word and the scorer in `allowed-tools`.
+
 ## 0.1.0 — 2026-10-08
 
 - Initial free MIT pack: ICP field check before any paid finder.
