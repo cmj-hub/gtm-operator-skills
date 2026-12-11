@@ -20,13 +20,13 @@ The question is ready to scale only when the last two rounds:
   5. each reach `agreement_floor` (default 1.0, that is 100%)
   6. used the same question version, and it is the question now written
   7. cover different companies (no domain in both rounds)
-  8. together hold at least 2 `no` labels and 2 `yes` labels
+  8. together meet `min_per_label` for each label (default 2)
 An `unsure` answer counts as a disagreement. The defaults are settable cut-offs,
 not industry facts.
 
 Input (see examples/fit-tune-ready.json):
   {"question": {"text": "...", "yes": "...", "no": "...", "version": "v2"},
-   "min_rows": 10, "agreement_floor": 1.0,
+   "min_rows": 10, "agreement_floor": 1.0, "min_per_label": 2,
    "rounds": [{"question_version": "v1",
                "rows": [{"domain": "a.example", "answer": "yes",
                          "probability": 0.9, "label": "no"}]}]}
@@ -53,20 +53,33 @@ MAX_INPUT_BYTES = 2_000_000
 MAX_TEXT = 2_000
 DEFAULT_MIN_ROWS = 10
 DEFAULT_FLOOR = 1.0
-MIN_PER_LABEL = 2
+DEFAULT_MIN_PER_LABEL = 2
 ANSWERS = {"yes", "no", "unsure"}
 LABELS = {"yes", "no"}
 
 OPENERS = {"is", "are", "was", "were", "does", "do", "did", "has", "have", "had",
            "can", "could", "will", "would", "should", "might", "may", "must"}
-AUX = r"(?:is|are|was|were|does|do|did|has|have|had|can|could|will|would|should)"
+# A conservative syntax gate, not a natural-language parser. Keep exclusions and
+# simple paired customer groups separate from coordinated fit predicates.
 TWO_THINGS = [
-    re.compile(rf"\b(?:and|or)\s+{AUX}\b", re.I),
-    re.compile(r"\band/or\b", re.I),
+    re.compile(r"\b(?:and|or)\b", re.I),
     re.compile(r"\bas well as\b", re.I),
-    re.compile(r"\bboth\b", re.I),
     re.compile(r"\?.*\?"),
 ]
+PAIRED_GROUP = re.compile(
+    r"\b(?:to|for|of|with|between)\s+both\s+[\w-]+\s+and\s+[\w-]+(?=[?.!,;]|$)", re.I)
+CONTRACTIONS = {word + "n't" for word in OPENERS if word not in {"can", "will", "may"}}
+CONTRACTIONS.update({"can't", "won't", "shan't"})
+
+
+def compound_question(text: str) -> bool:
+    if re.search(r"\?.*\?", text):
+        return True
+    # A comma-led exclusion describes the no case, not a second fit condition.
+    predicate = re.split(r",\s*not\b", text, maxsplit=1, flags=re.I)[0]
+    predicate = PAIRED_GROUP.sub("customer group", predicate)
+    return any(pattern.search(predicate) for pattern in TWO_THINGS)
+
 
 NEXT_FIX = "Next: fix the lines above, run the question on a fresh batch, and run this again."
 NEXT_PASS = ("Next: run this question over the full list, then run the ICP field check "
@@ -114,7 +127,7 @@ def read_stdin_text() -> str:
 def parse_json(text: str) -> dict:
     try:
         data = json.loads(text)
-    except (json.JSONDecodeError, RecursionError):
+    except (ValueError, RecursionError):
         fail_input("invalid JSON")
     if not isinstance(data, dict):
         fail_input("JSON must be an object")
@@ -162,6 +175,8 @@ def read_row(value: object) -> dict:
     if not isinstance(value, dict):
         fail_input("each row must be an object")
     domain = one_line(value.get("domain"), "domain", required=True).lower()
+    if domain.endswith("."):
+        domain = domain[:-1]
     if not domain:
         fail_input("each row needs a domain")
     answer = one_line(value.get("answer"), "answer", required=True).lower()
@@ -200,10 +215,10 @@ def question_problems(q: dict) -> List[str]:
     out = []
     if not q["text"]:
         return ["missing question"]
-    words = re.findall(r"[A-Za-z']+", q["text"])
-    if not words or words[0].lower() not in OPENERS:
+    words = re.findall(r"[A-Za-z']+", q["text"].replace("’", "'"))
+    if not words or words[0].lower() not in OPENERS | CONTRACTIONS:
         out.append("not a yes or no question: it does not open with is, does, has or can")
-    if any(p.search(q["text"]) for p in TWO_THINGS):
+    if compound_question(q["text"]):
         out.append("asks about two things at once")
     if not q["yes"]:
         out.append("missing yes description")
@@ -236,6 +251,7 @@ def check(data: dict) -> dict:
     question = read_question(data)
     min_rows = number(data, "min_rows", DEFAULT_MIN_ROWS, whole=True)
     floor = number(data, "agreement_floor", DEFAULT_FLOOR, whole=False)
+    min_per_label = number(data, "min_per_label", DEFAULT_MIN_PER_LABEL, whole=True)
     rounds = read_rounds(data)
     summary = [summarise(i + 1, r) for i, r in enumerate(rounds)]
 
@@ -268,7 +284,9 @@ def check(data: dict) -> dict:
                            f"({s1['version']} and {s2['version']})")
         elif s2["version"]:
             current = question["text"] if s2["used_text"] else question["version"]
-            if current and s2["version"] != current:
+            if not current and not s2["used_text"]:
+                reasons.append("the question is missing its current version")
+            elif s2["version"] != current:
                 if s2["used_text"]:
                     reasons.append("the question text changed after the last round: "
                                    "the last two rounds tested an older wording")
@@ -279,13 +297,13 @@ def check(data: dict) -> dict:
             reasons.append(f"round {s2['index']} repeats {plural(len(shared), 'domain')} from round "
                            f"{s1['index']}: use fresh companies each round")
         for word in ("no", "yes"):
-            if balance[word] < MIN_PER_LABEL:
+            if balance[word] < min_per_label:
                 reasons.append(f"only {plural(balance[word], word + ' label')} in the last two rounds "
-                               f"(need {MIN_PER_LABEL})" + (": a batch of only yeses cannot show false positives"
+                               f"(need {min_per_label})" + (": a batch of only yeses cannot show false positives"
                                                             if word == "no" else ""))
 
     return dict(ok=not reasons, question=question, min_rows=min_rows, agreement_floor=floor,
-                rounds=summary, balance=balance, reasons=reasons,
+                rounds=summary, balance=balance, min_per_label=min_per_label, reasons=reasons,
                 fixes=[fix_for(r) for r in reasons], next=NEXT_PASS if not reasons else NEXT_FIX)
 
 
@@ -341,8 +359,13 @@ def format_text(result: dict) -> str:
     return "\n".join(lines)
 
 
+class SafeArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        fail_input("invalid arguments; use --help for usage")
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(
+    parser = SafeArgumentParser(
         description="Check a yes/no fit question against the operator's labels before scaling it",
         epilog="example: python3 scripts/score_tune.py --file examples/fit-tune-ready.json   # exit 0",
     )

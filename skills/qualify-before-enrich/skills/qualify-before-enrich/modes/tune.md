@@ -25,11 +25,11 @@ Any cheap yes/no classifier works. The scorer does not call one and does not car
 
 Ask one thing at a time:
 
-1. What single yes/no question about one company decides fit? It must open with is, does, has or can. One thing per question: if the answer needs "and", split it into two questions and tune each.
+1. What single yes/no question about one company decides fit? It must open with an auxiliary such as is, does, has or can; negative contractions such as isn't also work. Split coordinated fit predicates and category alternatives into separate questions. A name such as Both Ltd, a single customer group such as "a vendor to both banks and lenders", or a comma-led exclusion such as ", not a lender or a vendor" can still describe one fit condition. The syntax gate is conservative; the operator must also check that the question asks one thing.
 2. What makes the answer yes? Write it as a description a stranger could apply.
 3. What makes the answer no? Name the lookalikes: the near misses the classifier will confuse with yes.
 
-Write `gtm/fit-tune.json` with `question.text`, `question.yes`, `question.no` and `question.version` (`v1`). Bump the version every time the text or either description changes. See [examples/fit-tune-ready.json](../examples/fit-tune-ready.json).
+Write `gtm/fit-tune.json` with `question.text`, `question.yes`, `question.no` and `question.version` (`v1`). Bump the version every time the text or either description changes. Rounds that use `question_version` require a matching current `question.version`. Alternatively, each round can record the tested text in `question`; it must match the current `question.text`. See [examples/fit-tune-ready.json](../examples/fit-tune-ready.json).
 
 ## Step 2: pick 10 rows
 
@@ -39,7 +39,7 @@ Take 10 companies from the list that no earlier round used. Mix them:
 - about 4 likely no, including at least one lookalike
 - about 2 borderline
 
-A batch of only likely yeses cannot show false positives. The scorer needs at least 2 `no` and 2 `yes` labels across the last two rounds together. Never reuse a company from the round before: a question tuned to the same 10 rows proves nothing.
+A batch of only likely yeses cannot show false positives. By default, the scorer needs at least 2 `no` and 2 `yes` labels across the last two rounds together; set `min_per_label` to change this minimum. Domain comparisons ignore letter case and a trailing root dot. Never reuse a company from the round before: a question tuned to the same 10 rows proves nothing.
 
 ## Step 3: run it and get labels
 
@@ -57,7 +57,7 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/score_tune.py --file gtm/fit-tune.json
 
 It prints each round's labelled count and agreement, and each disagreement as `- <domain>: answered X, labelled Y → tighten the yes/no description for this case`. An `unsure` answer counts as a disagreement. Exit 1 lists what is missing before the question may scale.
 
-Defaults you can set in the file: `min_rows` (10 labelled rows per round) and `agreement_floor` (1.0, that is 100%). They are defaults, not industry facts. Lower them only on purpose and say why in the report.
+Defaults you can set in the file: `min_rows` (10 labelled rows per round) `agreement_floor` (1.0, that is 100%), and `min_per_label` (2 of each label across the last two rounds, a positive whole number). They are defaults, not industry facts. Lower them only on purpose and say why in the report.
 
 ## Step 5: fix the question from the disagreements
 
@@ -73,7 +73,7 @@ Bump `question.version`, then go back to Step 2 with 10 fresh rows. Do not edit 
 
 ## When it is ready
 
-The scorer passes when the last two rounds each have enough labelled rows and reach the floor, used the same question version (the one now written), cover different companies, and together hold at least 2 `no` and 2 `yes` labels. Earlier rounds with disagreements do not block.
+The scorer passes when the last two rounds each have enough labelled rows and reach the floor, used the same question version (the one now written), cover different companies, and together meet `min_per_label` for both `no` and `yes` (default 2 each). Earlier rounds with disagreements do not block.
 
 On pass, report the tuned question and each round's agreement, then:
 

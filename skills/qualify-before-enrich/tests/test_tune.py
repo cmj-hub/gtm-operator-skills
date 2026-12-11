@@ -91,13 +91,42 @@ class Question(unittest.TestCase):
         for text in ("Is this company a bank and does it hold deposits?",
                      "Is this company a bank or is it a credit union?",
                      "Is this a bank? Does it hold deposits?",
-                     "Is this company both a bank and licensed in Canada?"):
+                     "Is this company both a bank and licensed in Canada?",
+                     "Is this company a bank, not a lender? Does it hold deposits?"):
             q = dict(QUESTION, text=text)
             self.assertTrue(has(draft(question=q), "asks about two things"), text)
 
     def test_one_thing_with_or_in_the_description_is_fine(self):
         q = dict(QUESTION, text="Is this company a deposit-taking bank, not a lender or a vendor?")
         self.assertFalse(has(draft(question=q), "asks about two things"))
+
+    def test_shared_auxiliary_compounds_and_alternatives_refused(self):
+        for text in (
+            "Does this company sell software and employ more than 100 people?",
+            "Is this company based in Canada and profitable?",
+            "Does this company hold deposits and sell software?",
+            "Is this company a bank or a lender?",
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(has(draft(question=dict(QUESTION, text=text)), "asks about two things"))
+
+    def test_both_in_names_and_single_customer_segments_passes(self):
+        for text in (
+            "Is this company incorporated as Both Ltd?",
+            "Does this company serve both sides of a marketplace?",
+            "Is this company a vendor to both banks and lenders?",
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(tune.check(draft(question=dict(QUESTION, text=text)))["ok"])
+
+    def test_contracted_auxiliary_passes(self):
+        for text in ("Isn't this company a deposit-taking bank?",
+                     "Doesn't this company hold deposits?",
+                     "Can't this company accept deposits?",
+                     "Won't this company accept deposits?",
+                     "Isn’t this company a deposit-taking bank?"):
+            with self.subTest(text=text):
+                self.assertTrue(tune.check(draft(question=dict(QUESTION, text=text)))["ok"])
 
     def test_same_yes_and_no_description_refused(self):
         q = dict(QUESTION, no=QUESTION["yes"])
@@ -172,6 +201,34 @@ class Rounds(unittest.TestCase):
     def test_tested_version_must_be_the_current_question(self):
         data = draft(rounds=[rnd("a", version="v1"), rnd("b", version="v1")])
         self.assertTrue(has(data, "the question is v2 but the last two rounds tested v1"))
+
+    def test_missing_current_version_cannot_approve_changed_wording(self):
+        data = draft()
+        data["question"].pop("version")
+        data["question"]["text"] = "Does this company sell payroll software?"
+        result = tune.check(data)
+        self.assertFalse(result["ok"])
+        self.assertIn("set question.version", " ".join(result["fixes"]))
+
+    def test_root_dot_domains_cannot_be_reused(self):
+        data = draft(rounds=[rnd("a"), rnd("a")])
+        for row in data["rounds"][1]["rows"]:
+            row["domain"] = row["domain"].upper() + "."
+        self.assertTrue(has(data, "round 2 repeats 10 domains"))
+
+    def test_root_dot_domains_cannot_be_duplicated(self):
+        data = draft()
+        rows = data["rounds"][1]["rows"]
+        rows[1]["domain"] = rows[0]["domain"] + "."
+        self.assertTrue(has(data, "round 2 lists a domain twice"))
+
+    def test_label_balance_is_settable_in_both_directions(self):
+        data = draft(min_per_label=1, rounds=[rnd("a", yes=10, no=0), rnd("b", yes=9, no=1)])
+        self.assertTrue(tune.check(data)["ok"], reasons(data))
+        self.assertEqual(tune.check(data)["min_per_label"], 1)
+        data = draft(min_per_label=11)
+        self.assertTrue(has(data, "only 10 no labels"))
+        self.assertTrue(has(data, "only 10 yes labels"))
 
     def test_repeated_domains_refused(self):
         data = draft(rounds=[rnd("a"), rnd("a")])
@@ -254,6 +311,20 @@ class BadInput(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stdout)
         self.assertNotIn(CANARY, result.stdout + result.stderr)
         self.assertNotIn("Traceback", result.stdout + result.stderr)
+
+    def test_large_integer_has_sanitized_decode_failure(self):
+        raw = '{"canary":"' + CANARY + '","min_rows":' + '9' * 5000 + '}'
+        self.assert_bad(run(["--stdin"], stdin=raw))
+
+    def test_cli_errors_never_echo_arguments(self):
+        for args in (["--" + CANARY], ["--stdin", CANARY], ["--file", "--" + CANARY]):
+            with self.subTest(args=args):
+                self.assert_bad(run(args))
+
+    def test_invalid_label_minimum_is_bad_input(self):
+        for value in (CANARY, 0, -1, True, 1.5, None):
+            with self.subTest(value=value):
+                self.assert_bad(score(draft(min_per_label=value)))
 
     def test_missing_file(self):
         self.assert_bad(run(["--file", f"/nonexistent/{CANARY}.json"]))

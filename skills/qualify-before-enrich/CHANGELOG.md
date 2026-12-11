@@ -2,8 +2,14 @@
 
 ## Unreleased: tune mode
 
+### Fixed
+- Refuse shared-auxiliary compound predicates and category alternatives while accepting names containing "Both", single paired customer groups and contracted auxiliaries.
+- Require a current question version for versioned rounds; normalize a trailing domain root dot before duplicate and freshness checks.
+- Sanitize JSON integer-limit failures and CLI parse errors as exit 2 without input echo or traceback.
+- Expose the label-balance cutoff as `min_per_label`, a validated positive whole number defaulting to 2.
+
 ### Added
-- `tune` mode and `skills/qualify-before-enrich/scripts/score_tune.py`: check a yes/no fit question on labelled batches before it runs over a whole list. Refuses a question that is not answerable yes or no or asks about two things; per round it reports labelled rows, agreement and each disagreement; ready to scale only when the last two rounds each reach the labelled-rows minimum (default 10) and the agreement floor (default 100%), used the same question version, cover different companies and together hold at least 2 `no` and 2 `yes` labels. `unsure` counts as a disagreement. Both cut-offs are settable defaults.
+- `tune` mode and `skills/qualify-before-enrich/scripts/score_tune.py`: check a yes/no fit question on labelled batches before it runs over a whole list. Refuses a question that is not answerable yes or no or asks about two things; per round it reports labelled rows, agreement and each disagreement; ready to scale only when the last two rounds each reach the labelled-rows minimum (default 10) and the agreement floor (default 100%), used the same question version, cover different companies and together meet the label-balance minimum (default 2 of each label). `unsure` counts as a disagreement. All three cut-offs are settable defaults.
 - Draft `gtm/fit-tune.json`; examples `fit-tune-ready.json` and `fit-tune-not-ready.json`; tests `tests/test_tune.py`; evals `tune-two-clean-rounds` and `near-miss-icp-field-check`.
 - `SKILL.md` routes `tune`, with the `argument-hint` word and the scorer in `allowed-tools`.
 
