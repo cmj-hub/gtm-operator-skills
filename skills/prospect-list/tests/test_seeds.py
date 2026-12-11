@@ -262,11 +262,30 @@ class Holdout(unittest.TestCase):
         d["lanes"][0]["inputs"].append("companies like AcmeHealth")
         self.assertTrue(has(d, "held-out seed holdout-two.example is in the search"))
 
+    def test_underscore_name_is_caught(self):
+        d = good()
+        d["seeds"][-1]["name"] = "Acme_Health"
+        d["lanes"][0]["inputs"].append("companies like Acme_Health")
+        self.assertTrue(has(d, "held-out seed holdout-two.example is in the search"))
+        d = good()
+        d["seeds"][-1]["name"] = "Acme Health"
+        d["lanes"][0]["inputs"].append("acme_health lookalikes")
+        self.assertTrue(has(d, "held-out seed holdout-two.example is in the search"))
+
     def test_spaced_short_name_caught_joined(self):
         d = good()
         d["seeds"][-1]["name"] = "A X"
         d["lanes"][2]["inputs"] = ["companies like AX"]
         self.assertTrue(has(d, "held-out seed holdout-two.example is in the search"))
+
+    def test_bad_domains_are_named_by_position_not_echoed(self):
+        d = good()
+        d["seeds"].append({"domain": "secret canary text", "why": "same buyer and same motion"})
+        d["candidates"].append({"domain": "other canary text", "fit": "no"})
+        d["holdout"].append("third canary text")
+        out = json.dumps(result(d))
+        self.assertNotIn("canary", out)
+        self.assertIn("seed number 8 domain is not a domain", out)
 
     def test_unrelated_host_with_same_start_is_not_a_leak(self):
         d = good()
@@ -418,6 +437,20 @@ class Candidates(unittest.TestCase):
         p = result(d)
         self.assertTrue(p["ok"], p["reasons"])
         self.assertEqual(p["kept"], 10)
+
+    def test_country_label_is_not_a_suffix_everywhere(self):
+        # me.ai is a company, not a public suffix: app.me.ai cannot be read offline
+        d = good()
+        d["exclude"].append("me.ai")
+        d["candidates"].append(yes("app.me.ai"))
+        d["lanes"][0]["found"].append("app.me.ai")
+        p = result(d)
+        self.assertFalse(p["ok"])
+        self.assertTrue(any("cannot tell which company app.me.ai" in r for r in p["reasons"]))
+        d["company_domains"] = ["me.ai"]
+        p = result(d)
+        self.assertFalse(any("cannot tell" in r for r in p["reasons"]))
+        self.assertEqual(p["kept"], 8)  # app.me.ai is the excluded me.ai
 
     def test_invalid_exclude_entry_is_refused(self):
         for bad in ("//extra0.example", "not a domain", ""):
@@ -586,6 +619,11 @@ class BadInput(unittest.TestCase):
             {"seeds": [{"domain": "a.example", "aliases": CANARY}]},
             {"candidates": [{"domain": "a.example", "fit": [CANARY]}]},
             {"lanes": [{"name": [CANARY]}]},
+            {"seeds": [{"domain": CANARY, "why": []}]},
+            {"seeds": [{"domain": "a.example", "why": "one two three"}, {"domain": "a.example", "name": [CANARY]}]},
+            {"candidates": [{"domain": CANARY, "fit": []}]},
+            {"candidates": [{"domain": "a.example", "fit": "no"}, {"domain": "a.example", "evidence": CANARY}]},
+            {"candidates": [{"domain": "a.example", "fit": "no", "evidence": {"url": [CANARY]}}]},
             {"min_seeds": CANARY},
             {"dry_share": CANARY},
             {"dry_share": 0},

@@ -16,9 +16,9 @@ Every host has one company key: a domain listed in `company_domains` that it
 sits under; else, under a host in `shared_hosts` (a platform whose subdomains
 are separate companies), the label directly below it; else its base domain
 (app.acme.example and sales.acme.example are both acme.example; acme.co.uk
-keeps three labels). A country domain with three or more labels and an
-unfamiliar second level (held.school.nz, app.acme.de) cannot be judged
-offline: it is refused until its company domain is in `company_domains`. That
+keeps three labels). A host with three or more labels under a country code
+whose suffix is not on the scorer's short offline list (held.school-board.nz,
+app.acme.de, app.me.ai) cannot be judged offline: it is refused until its company domain is in `company_domains`. That
 one key is used for duplicates, exclusions, seeds, holdouts, leaks and recall.
 
 The scorer refuses the sweep when:
@@ -214,7 +214,7 @@ def words(value: str) -> int:
 
 def plain(value: str) -> str:
     """Lowercase words separated by single spaces, for name matching."""
-    return " ".join(re.sub(r"[^\w]+", " ", value.lower()).split())
+    return " ".join(re.sub(r"[\W_]+", " ", value.lower()).split())
 
 
 def compact(value: str) -> str:
@@ -235,12 +235,21 @@ def valid_url(value: str) -> bool:
     return parts.scheme in ("http", "https") and valid_domain(host)
 
 
-# Second-level labels under a two-letter country code that are not a company (acme.co.uk is acme).
-# Any other country domain with three or more labels is ambiguous offline: the scorer refuses it
-# until the operator names the company domain in `company_domains`.
-GENERIC_SECOND_LEVEL = {
-    "ac", "biz", "co", "com", "edu", "firm", "gen", "go", "gob", "gov", "ind", "info", "lg", "ltd",
-    "me", "mil", "ne", "net", "nic", "nom", "or", "org", "plc", "res", "sch", "school",
+# Public suffixes under a country code that are not a company (acme.co.uk is acme). This is a
+# small subset of the Public Suffix List, kept offline. A host with three or more labels under any
+# other country code (app.acme.de, app.me.ai) cannot be read offline: the scorer refuses it until
+# the operator names the company domain in `company_domains`.
+COUNTRY_SUFFIXES = {
+    "co.uk", "org.uk", "me.uk", "ltd.uk", "plc.uk", "net.uk", "ac.uk", "gov.uk", "sch.uk",
+    "com.au", "net.au", "org.au", "edu.au", "gov.au",
+    "co.nz", "net.nz", "org.nz", "ac.nz", "govt.nz", "school.nz",
+    "co.jp", "ne.jp", "or.jp", "ac.jp", "go.jp",
+    "co.in", "net.in", "org.in", "firm.in", "gen.in", "ind.in",
+    "co.za", "org.za",
+    "com.br", "net.br", "org.br",
+    "com.mx", "org.mx", "com.ar", "com.cn", "net.cn", "org.cn",
+    "com.sg", "com.hk", "co.kr", "or.kr", "co.il", "org.il", "com.tr",
+    "com.ai", "net.ai", "org.ai", "off.ai",
 }
 
 
@@ -263,7 +272,7 @@ class Boundaries:
                 return host[: -len(parent) - 1].split(".")[-1] + "." + parent
         labels = host.split(".")
         if len(labels) >= 3 and len(labels[-1]) == 2:
-            if labels[-2] not in GENERIC_SECOND_LEVEL:
+            if ".".join(labels[-2:]) not in COUNTRY_SUFFIXES:
                 self.ambiguous.add(host)
                 return host  # treat as its own company; the run is refused until declared
             return ".".join(labels[-3:])
@@ -303,26 +312,27 @@ def check_seeds(data: dict, shared: Boundaries, found: Findings):
     for index, row in enumerate(list_of(data, "seeds", dict), start=1):
         tag = f"seed number {index}"
         domain = norm(scalar(row, "domain", tag))
+        given = [scalar(row, "name", tag)] + [a.strip() for a in list_of(row, "aliases", str, tag)]
+        why = scalar(row, "why", tag)
         if not domain or not valid_domain(domain):
-            found.add("seeds", f"seed domain {domain or '(blank)'} is not a domain", "give the company's domain, like example.com")
+            found.add("seeds", f"{tag} domain is not a domain", "give the company's domain, like example.com")
             continue
         if seeds.find(domain):
             found.add("seeds", f"duplicate seed {domain}", "list each company once")
             continue
         seeds.add(domain)
-        given = [scalar(row, "name", tag)] + [a.strip() for a in list_of(row, "aliases", str, tag)]
         names[domain] = [compact(n) for n in given if compact(n)]
-        if words(scalar(row, "why", tag)) < MIN_WHY_WORDS:
+        if words(why) < MIN_WHY_WORDS:
             found.add("seeds", f"seed {domain} has no reason", f"write one line on why it is a good fit (at least {MIN_WHY_WORDS} words)")
     count = len(seeds.exact)
     if count < floor:
         found.add("seeds", f"only {count} seeds (the floor is {floor}, a default)", f"add known-good companies until you have {floor}")
 
     holdout: list[str] = []
-    for item in list_of(data, "holdout", str):
+    for index, item in enumerate(list_of(data, "holdout", str), start=1):
         domain = norm(item)
         if not domain or not valid_domain(domain):
-            found.add("holdout", f"holdout {domain or '(blank)'} is not a domain", "list held-out seeds by domain")
+            found.add("holdout", f"holdout number {index} is not a domain", "list held-out seeds by domain")
             continue
         seed = seeds.find(domain)
         if not seed:
@@ -448,17 +458,23 @@ def check_candidates(data: dict, lanes: list[dict], seeds: Companies, exclude: C
     for index, row in enumerate(rows, start=1):
         tag = f"candidate number {index}"
         domain = norm(scalar(row, "domain", tag))
+        marked = row.get("kept")
+        if marked is not None and not isinstance(marked, bool):
+            fail_input("candidate kept must be true or false")
+        fit = scalar(row, "fit", tag).lower()
+        evidence = row.get("evidence")
+        if evidence is not None and not isinstance(evidence, dict):
+            fail_input("candidate evidence must be an object with url and quote")
+        url, quote = (evidence or {}).get("url"), (evidence or {}).get("quote")
+        if any(v is not None and not isinstance(v, str) for v in (url, quote)):
+            fail_input("evidence url and quote must be text")
         if not domain or not valid_domain(domain):
-            found.add("candidates", f"candidate domain {domain or '(blank)'} is not a domain", "give the company's domain, like example.com")
+            found.add("candidates", f"{tag} domain is not a domain", "give the company's domain, like example.com")
             continue
         if judged.find(domain):
             found.add("candidates", f"duplicate company {domain}", "keep one row per company (a subdomain is the same company)")
             continue
         judged.add(domain)
-        marked = row.get("kept")
-        if marked is not None and not isinstance(marked, bool):
-            fail_input("candidate kept must be true or false")
-        fit = scalar(row, "fit", tag).lower()
         fit_of[domain] = fit
         if fit not in FITS:
             found.add("candidates", f"{domain} fit is not yes, no or unsure", "judge every row yes, no or unsure")
@@ -477,15 +493,9 @@ def check_candidates(data: dict, lanes: list[dict], seeds: Companies, exclude: C
             kept += 1
         if fit != "yes":
             continue
-        evidence = row.get("evidence")
-        if evidence is not None and not isinstance(evidence, dict):
-            fail_input("candidate evidence must be an object with url and quote")
         if not evidence:
             found.add("candidates", f"{domain} is a yes but has no evidence", "add evidence: the page url and the words on it that show fit, or judge it unsure")
             continue
-        url, quote = evidence.get("url"), evidence.get("quote")
-        if any(v is not None and not isinstance(v, str) for v in (url, quote)):
-            fail_input("evidence url and quote must be text")
         if not valid_url(text(url)):
             found.add("candidates", f"{domain} evidence url is not a web address", "give the full page address, starting with https://")
         if words(text(quote)) < MIN_EVIDENCE_WORDS:
