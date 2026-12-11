@@ -27,7 +27,7 @@ With `daily_target` and `per_domain_daily` it then plans capacity.
 Only active domains that are neither burned nor waiting on a fix
 count as usable now. It promotes warmed reserves that pass auth and are
 not blocklisted, credits domains warming or under repair against the
-buy, and buys the rest. Any gap left today is reported even when the
+buy (never a domain with missing counts), and buys the rest. Any gap left today is reported even when the
 buy is zero. A burned domain whose cancel would leave the fleet short
 becomes HOLD_CANCEL (cut its volume, cancel once a replacement carries
 sends), unless it is on a blocklist. A reserve or warm-up domain on a
@@ -364,7 +364,9 @@ def plan_capacity(domains: List[dict], data: dict, t: dict) -> Optional[dict]:
     # Usable now: active domains that are neither burned nor waiting on an auth fix.
     active = [d for d in domains if d["status"] == "active"]
     burned = [d for d in active if d["verdict"] == "BURNED"]
-    repairable = sum(1 for d in domains if d["verdict"] in UNUSABLE_UNTIL_FIXED)  # any status
+    # a fixable problem earns credit against the buy; unknown counts do not (they may hide a burned domain)
+    repairable = sum(1 for d in domains if d["verdict"] in UNUSABLE_UNTIL_FIXED - {"NEEDS_DATA"})  # any status
+    unmeasured = sum(1 for d in domains if d["verdict"] == "NEEDS_DATA")
     usable = sum(1 for d in active if d["verdict"] != "BURNED" and d["verdict"] not in UNUSABLE_UNTIL_FIXED)
     shortfall = max(0, target - usable * per)
     ready = [d for d in domains if d["status"] == "reserve" and d["ready"]]
@@ -386,7 +388,7 @@ def plan_capacity(domains: List[dict], data: dict, t: dict) -> Optional[dict]:
 
     return dict(daily_target=target, per_domain_daily=per, usable_now=usable * per,
                 shortfall=shortfall, promote=[d["domain"] for d in promote],
-                warming=warming, repairable=repairable, waiting=waiting, buy=buy)
+                warming=warming, repairable=repairable, unmeasured=unmeasured, waiting=waiting, buy=buy)
 
 
 def plan(data: dict) -> dict:
@@ -437,8 +439,11 @@ def plan(data: dict) -> dict:
         steps = []
         if capacity["promote"]:
             steps.append("promote " + ", ".join(capacity["promote"]))
+        if capacity["unmeasured"]:
+            steps.append(f"measure the {capacity['unmeasured']} domain(s) with missing counts first; "
+                         "the buy below assumes they carry no sends")
         if capacity["buy"]:
-            steps.append(f"buy {capacity['buy']} domain(s) now; they need warm-up before they carry sends")
+            steps.append(f"buy {capacity['buy']} domain(s); they need warm-up before they carry sends")
         if capacity["waiting"]:
             steps.append(f"wait for {capacity['waiting']} warming or repaired domain(s), "
                          "and cut the send target until they carry sends")
@@ -458,7 +463,8 @@ def format_text(result: dict) -> str:
     cap = result["capacity"]
     if cap:
         lines += ["", f"Capacity: {cap['usable_now']} of {cap['daily_target']} sends a day usable now, "
-                      f"after cancels; {cap['warming']} domain(s) warming, {cap['repairable']} waiting on a fix or missing counts."]
+                      f"after cancels; {cap['warming']} domain(s) warming, {cap['repairable']} waiting on a fix, "
+                      f"{cap['unmeasured']} with missing counts (not counted)."]
     lines.append("")
     if result["ok"]:
         lines.append("ok: no domain needs action")

@@ -331,5 +331,26 @@ class ReviewRound4(unittest.TestCase):
             self.assertEqual(result.returncode, 2, stdin)
 
 
+class ReviewRound5(unittest.TestCase):
+    """Codex review I on PR #45: missing counts earn no capacity credit."""
+
+    BURNED = dict(domain="burned.example", age_days=90, auth="pass", sent=600, bounces=0,
+                  placement_inbox=0.1, control_inbox=0.9)
+
+    def test_unmeasured_domain_is_not_repair_credit(self):
+        result = fleet.plan(dict(as_of="2026-12-10", daily_target=20, per_domain_daily=20,
+                                 domains=[dict(self.BURNED)]))
+        cap = result["capacity"]
+        self.assertEqual(result["domains"][0]["verdict"], "NEEDS_DATA")
+        self.assertEqual((cap["repairable"], cap["unmeasured"], cap["waiting"], cap["buy"]), (0, 1, 0, 1))
+        self.assertTrue(any("measure" in f for f in result["fixes"]), result["fixes"])
+
+    def test_adding_the_count_turns_it_into_a_held_cancel(self):
+        result = fleet.plan(dict(as_of="2026-12-10", daily_target=20, per_domain_daily=20,
+                                 domains=[dict(self.BURNED, replies=0)]))
+        self.assertEqual(result["domains"][0]["verdict"], "HOLD_CANCEL")
+        self.assertEqual(result["capacity"]["buy"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
