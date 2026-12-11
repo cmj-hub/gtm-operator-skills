@@ -246,12 +246,14 @@ def is_postnominal_part(part: str) -> bool:
     return bool(words) and all(post_key(t) in POSTNOMINALS for t in words)
 
 
-def title_token(token: str) -> Optional[str]:
+def title_token(token: str, company_word: bool = False) -> Optional[str]:
     """Normal case for a single-case name token; None when the casing is a guess."""
     out = []
     for piece in re.split(r"([-’'])", token.lower()):
         if piece in ("-", "’", "'"):
             out.append(piece)
+        elif company_word and piece in {"machine", "machinery"}:
+            out.append(piece.capitalize())
         elif piece.startswith("mac") and len(piece) >= 6:
             return None  # MacDonald or Mackenzie: the source does not say
         elif piece.startswith("mc") and len(piece) > 3:
@@ -361,6 +363,11 @@ def clean_first_name(raw: str, last_name: str = "") -> Result:
     if not all(valid_name_letters(p, "") for p in re.split(r"['’\-]", given)):
         return hold("digits or symbols in the name")
 
+    # A surname column accounts for the complete tail, not arbitrary middle
+    # words. Comma order already selects the given-name component above.
+    if len(words) > 1 and (not last or " ".join(words[1:]).lower() != last):
+        return hold("unaccounted words after the given name")
+
     if is_single_case(given):
         if len(given) <= 2 and any(c.lower() != c.upper() for c in given):
             return hold("two letters in one case could be initials or a nickname")
@@ -441,7 +448,7 @@ def fix_all_caps(words: List[str], acronym_max: int) -> Optional[List[str]]:
         else:
             wrapped = re.fullmatch(r"([^\w]*)(.*?)([^\w]*)", tok)
             prefix, core, suffix = wrapped.groups()
-            fixed = title_token(core)
+            fixed = title_token(core, company_word=True)
             if fixed is None:
                 return None
             out.append(prefix + re.sub(r"(['’])S$", r"\1s", fixed) + suffix)
@@ -469,7 +476,7 @@ def clean_company(raw: str, first_name: str = "", last_name: str = "",
                         any(key_of(t) in COMMERCIAL_WORDS for t in stripped_words))
 
     def personal_credential(tokens: List[str]) -> bool:
-        if not 1 < len(tokens) <= 4:
+        if len(tokens) < 2:
             return False
         tail = post_key(tokens[-1])
         return (tail in POSTNOMINALS and
@@ -520,6 +527,14 @@ def clean_company(raw: str, first_name: str = "", last_name: str = "",
 
     given, given_status, _ = clean_first_name(first_name, last_name)
     surname = person_key(last_name, "")
+    # An unsafe greeting can still supply evidence for a conservative company
+    # hold. Compare known endpoints without approving unaccounted middle words.
+    if given_status != OK and surname:
+        given_parts = person_key(first_name, "")
+        if given_parts[:len(surname)] == surname:
+            given_parts = given_parts[len(surname):]
+        if given_parts:
+            given, given_status, _ = clean_first_name(given_parts[0])
     bare = person_key(name, "")
     # Known endpoints identify the contact even when middle names differ.
     # Extra words after the surname remain company extensions, not middles.

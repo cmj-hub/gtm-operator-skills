@@ -3,6 +3,9 @@
 ## Unreleased: name cleaning
 
 ### Fixed
+- First-name fields hold unaccounted extra words instead of approving role phrases or guessing away middle words. Confirmed surnames, comma order and recognized suffixes remain supported.
+- Trailing personal credentials hold companies at any length, before and after legal-suffix removal, while business ordinals remain supported.
+- MACHINE and MACHINERY case normally in companies while uncertain personal Mac casing still holds.
 - Department phrases hold before given-name selection without banning individual words.
 - Hyphenated company components preserve short acronyms using the configured limit.
 - Own-name company checks hold middle-name and initial variations in either field while preserving company extensions after the surname.

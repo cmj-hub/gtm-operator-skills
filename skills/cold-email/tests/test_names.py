@@ -41,21 +41,11 @@ class FirstNameCleaned(unittest.TestCase):
     CASES = [
         # honorifics and post-nominals
         ("DR MATTHEW", "Matthew"),
-        ("Dr. Matthew Jones", "Matthew"),
-        ("Mr. John Smith Jr.", "John"),
-        ("Mrs Jane Doe III", "Jane"),
         ("Ms. Priya", "Priya"),
-        ("Prof Ada Quill", "Ada"),
-        ("Dr. Ann Smith MBA CPA", "Ann"),
-        ("John Smith, PhD", "John"),
         ("Madison MD", "Madison"),
-        # a full name: first given name
-        ("Mary Ann Smith", "Mary"),
-        ("  Anna   Maria ", "Anna"),
         # Last, First
         ("Smith, John", "John"),
         ("Jones, Dr. Matthew", "Matthew"),
-        ("Smith, John Q", "John"),
         # case
         ("MATTHEW", "Matthew"),
         ("matthew", "Matthew"),
@@ -66,7 +56,6 @@ class FirstNameCleaned(unittest.TestCase):
         ("o'neil", "O'Neil"),
         ("D'ANGELO", "D'Angelo"),
         ("JEAN-LUC", "Jean-Luc"),
-        ("mary-ann smith", "Mary-Ann"),
         ("MACY", "Macy"),
         ("Jean-luc", "Jean-Luc"),
     ]
@@ -90,6 +79,16 @@ class FirstNameCleaned(unittest.TestCase):
 
 class FirstNameHeld(unittest.TestCase):
     CASES = [
+        ("Dr. Matthew Jones", "unaccounted words"),
+        ("Mr. John Smith Jr.", "unaccounted words"),
+        ("Mrs Jane Doe III", "unaccounted words"),
+        ("Prof Ada Quill", "unaccounted words"),
+        ("Dr. Ann Smith MBA CPA", "unaccounted words"),
+        ("John Smith, PhD", "unaccounted words"),
+        ("Mary Ann Smith", "unaccounted words"),
+        ("  Anna   Maria ", "unaccounted words"),
+        ("Smith, John Q", "unaccounted words"),
+        ("mary-ann smith", "unaccounted words"),
         ("", "empty"),
         ("   ", "empty"),
         ("Dr", "only a title"),
@@ -393,9 +392,12 @@ class ReviewRegressions(unittest.TestCase):
         for raw in ("John, Jr., Smith", "John, PhD, Smith", "John, MBA CPA, Smith"):
             with self.subTest(raw=raw):
                 self.assertEqual(first(raw)[1], HOLD)
-        for raw in ("Smith, John, PhD", "Smith, John, MBA, CPA", "John Smith, PhD"):
+        for raw in ("Smith, John, PhD", "Smith, John, MBA, CPA"):
             with self.subTest(raw=raw):
                 self.assertEqual(first(raw), ("John", OK, ""))
+
+        self.assertEqual(first("John Smith, PhD")[1], HOLD)
+        self.assertEqual(first("John Smith, PhD", "Smith"), ("John", OK, ""))
 
     def test_suffix_removal_cannot_leave_only_function_words(self):
         for raw in ("The Limited", "THE LIMITED", "The LLC", "The and Limited LLC",
@@ -634,7 +636,7 @@ class FourthReviewRegressions(unittest.TestCase):
                 self.assertNotIn("Traceback", result.stderr)
                 self.assertEqual(path.read_text(), original)
                 self.assertEqual([p.name for p in Path(tmp).iterdir()], ["list.jsonl"])
-                self.assertEqual(run(["--file", str(path), "--json"]).returncode, 0)
+                self.assertEqual(run(["--file", str(path), "--json"]).returncode, 1)
 
     def test_unicode_company_words_use_letter_counts_and_normal_case(self):
         for raw, want in (("МОСКВА", "Москва"), ("ΑΘΗΝΑ", "Αθηνα"),
@@ -711,12 +713,14 @@ class SixthReviewRegressions(unittest.TestCase):
         for credential in credentials:
             raw = "Jane Quill, " + credential
             with self.subTest(credential=credential):
-                self.assertEqual(first(raw), ("Jane", OK, ""))
+                self.assertEqual(first(raw, "Quill"), ("Jane", OK, ""))
                 self.assertEqual(company(raw, "Alex", "Lane")[1], HOLD)
                 self.assertEqual(company(raw + " LLC", "Alex", "Lane")[1], HOLD)
                 for field, want_status, want_cleaned, exit_code in (
                         ("first_name", OK, "Jane", 0), ("company", HOLD, "", 1)):
                     row = dict(email="a@b.example", **{field: raw})
+                    if field == "first_name":
+                        row["last_name"] = "Quill"
                     if field == "company":
                         row.update(first_name="Alex", last_name="Lane")
                     result = run(["--stdin", "--json"], stdin=json.dumps(row))
@@ -724,7 +728,7 @@ class SixthReviewRegressions(unittest.TestCase):
                     cleaned = json.loads(result.stdout)["results"][0][field]
                     self.assertEqual(cleaned["status"], want_status)
                     self.assertEqual(cleaned["cleaned"], want_cleaned)
-        self.assertEqual(first("Jane Quill, Jr."), ("Jane", OK, ""))
+        self.assertEqual(first("Jane Quill, Jr.", "Quill"), ("Jane", OK, ""))
         for raw in ("J.R.", "Jane Quill, J.R.", "Jane Quill, S.R."):
             with self.subTest(raw=raw):
                 self.assertEqual(first(raw)[1], HOLD)
@@ -764,7 +768,8 @@ class SeventhReviewRegressions(unittest.TestCase):
                     value = json.loads(result.stdout)["results"][0]["first_name"]
                     self.assertEqual((value["cleaned"], value["status"]), ("", HOLD))
         for raw in ("Human Quill", "Customer Quill", "Business Quill"):
-            self.assertEqual(first(raw), (raw.split()[0], OK, ""))
+            self.assertEqual(first(raw)[1], HOLD)
+            self.assertEqual(first(raw, "Quill"), (raw.split()[0], OK, ""))
 
     def test_company_hyphen_components_keep_acronyms(self):
         for raw, want in (("ABC-TECH LLC", "ABC-Tech"),
@@ -800,6 +805,70 @@ class SeventhReviewRegressions(unittest.TestCase):
                 self.assertEqual((value["cleaned"], value["status"]), ("", HOLD))
         for raw in ("Jane Quill Foods", "Jane Ann Quill Foods LLC", "Jane Other Foods"):
             self.assertEqual(company(raw, "Jane Ann", "Quill")[1], OK)
+
+
+class EighthReviewRegressions(unittest.TestCase):
+    def test_unaccounted_first_name_words_hold_structurally(self):
+        for phrase in ("Executive Assistant", "Customer Service", "Talent Acquisition",
+                       "Community Relations", "Jane Unknown"):
+            for raw in (phrase, phrase.upper(), phrase.lower(), "Dr. " + phrase,
+                        "Quill, " + phrase, phrase + " PhD"):
+                with self.subTest(raw=raw):
+                    self.assertEqual(first(raw)[0:2], ("", HOLD))
+                    result = run(["--stdin", "--json"], stdin=json.dumps(dict(
+                        email="person@organization.example", first_name=raw)))
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    value = json.loads(result.stdout)["results"][0]["first_name"]
+                    self.assertEqual((value["cleaned"], value["status"]), ("", HOLD))
+        for raw, last, want in (("Executive", "", "Executive"),
+                                ("Customer Quill", "Quill", "Customer"),
+                                ("Talent", "", "Talent"),
+                                ("Dr. Jane de Quill PhD III", "de Quill", "Jane"),
+                                ("Quill, Jane PhD", "", "Jane"),
+                                ("Jane, Quill", "Quill", "Jane")):
+            with self.subTest(raw=raw, last=last):
+                self.assertEqual(first(raw, last), (want, OK, ""))
+        self.assertEqual(first("Jane Ann Quill", "Quill")[1], HOLD)
+        self.assertEqual(first("Jane Other", "Quill")[1], HOLD)
+        self.assertEqual(first("Executive Assistant Quill", "Quill")[1], HOLD)
+        for raw, surname, want in (("Dr. Matthew Jones", "Jones", "Matthew"),
+                                   ("Mr. John Smith Jr.", "Smith", "John"),
+                                   ("mary-ann smith", "Smith", "Mary-Ann")):
+            self.assertEqual(first(raw, surname), (want, OK, ""))
+
+    def test_long_company_credentials_hold_before_and_after_suffixes(self):
+        for person in ("Maria del Carmen Quill", "Jane Ann Marie Quill",
+                       "Jane Ann Marie de la Quill"):
+            for credential in ("PhD", "M.Sc.", "MBA", "Jr."):
+                for suffix in ("", " LLC", ",L.L.C."):
+                    raw = person + ", " + credential + suffix
+                    with self.subTest(raw=raw):
+                        self.assertEqual(company(raw)[0:2], ("", HOLD))
+                        result = run(["--stdin", "--json"], stdin=json.dumps(dict(
+                            email="person@organization.example", company=raw)))
+                        self.assertEqual(result.returncode, 1, result.stderr)
+                        value = json.loads(result.stdout)["results"][0]["company"]
+                        self.assertEqual((value["cleaned"], value["status"]), ("", HOLD))
+        self.assertEqual(company("Jane Ann Marie Quill PhD")[1], HOLD)
+        self.assertEqual(company("Jane Ann Marie Quill PhD LLC")[1], HOLD)
+        for raw, want in (("Acme North River Capital III", "Acme North River Capital III"),
+                          ("Acme North River Quill III LLC", "Acme North River Quill III")):
+            self.assertEqual(company(raw), (want, OK, ""))
+
+    def test_machine_company_words_case_without_weakening_personal_mac_hold(self):
+        for raw, want in (("ACME MACHINE TOOLS LLC", "Acme Machine Tools"),
+                          ("ACME MACHINERY INC", "Acme Machinery"),
+                          ("ACME MACHINE-TOOLS LLC", "Acme Machine-Tools")):
+            with self.subTest(raw=raw):
+                self.assertEqual(company(raw), (want, OK, ""))
+                result = run(["--stdin", "--json"], stdin=json.dumps(dict(
+                    email="person@organization.example", company=raw)))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)["results"][0]["company"]["cleaned"], want)
+        for raw in ("MACDONALD", "MACKENZIE", "D'MACDONALD"):
+            self.assertEqual(first(raw)[1], HOLD)
+            self.assertEqual(company(raw + " FOODS")[1], HOLD)
+        self.assertEqual(first("MACHINE")[1], HOLD)
 
 
 if __name__ == "__main__":
