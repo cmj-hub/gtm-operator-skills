@@ -29,7 +29,7 @@ Ask for about ten companies the operator already knows are a good fit. Five is t
 
 Then hold back at least two seeds. Never use them in a search, in any lane: not as an input, not in the description of what was searched, not by name. They are a check. If the sweep misses them, it is too narrow. If it finds them, that is a good sign, not proof: they are two companies, and they only stand for the parts of the market they come from. Hold back seeds that differ from each other, so the check covers more than one kind of customer. Choose the holdout before the first search so nobody picks it after seeing the results.
 
-Give each held-out seed a `name` (the company name, required) and any other names it goes by in `aliases`. The scorer catches those names in a lane's search text as whole words, spaced, hyphenated or joined ("Acme Health", "acme-health", "AcmeHealth", but not "Acme Healthcare"), and any host of the company, also when URL-encoded. It cannot catch a description that points at the company without naming it; keep those out by hand.
+Give each held-out seed a `name` (the company name, required) and any other names it goes by in `aliases`. The scorer catches those names in a lane's search text as whole words, spaced, hyphenated or joined ("Acme Health", "acme-health", "AcmeHealth", but not "Acme Healthcare"), with or without a trailing legal form such as Inc. or Ltd, and any host of the company, also when URL-encoded. It cannot catch a description that points at the company without naming it; keep those out by hand.
 
 If a holdout is missed and you change the lanes or the filter to find it, that holdout has now shaped the search. Move it into the inputs, hold back two different seeds, and note the swap in the report.
 
@@ -77,7 +77,7 @@ Write `gtm/seeds.json` (create `gtm/` if missing). Use [examples/seeds-good.json
 python3 ${CLAUDE_SKILL_DIR}/scripts/score_seeds.py --file gtm/seeds.json
 ```
 
-Settable defaults, all at the top of the file: `min_seeds` (5), `min_lanes` (3), `dry_share` (0.10). They are defaults, not industry facts. Lower or raise them if your market needs it, and say so in the report.
+Settable defaults, all at the top of the file: `min_seeds` (5), `min_lanes` (3), `dry_share` (0.10), `min_why_words` (3), `min_evidence_words` (3). They are defaults, not industry facts. Lower or raise them if your market needs it, and say so in the report.
 
 ## Reading the result
 

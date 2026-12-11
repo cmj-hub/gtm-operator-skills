@@ -72,8 +72,11 @@ DEFAULT_MIN_SEEDS = 5
 MIN_HOLDOUT = 2
 DEFAULT_MIN_LANES = 3
 DEFAULT_DRY_SHARE = 0.10
-MIN_EVIDENCE_WORDS = 3
-MIN_WHY_WORDS = 3
+DEFAULT_MIN_EVIDENCE_WORDS = 3  # settable with min_evidence_words
+DEFAULT_MIN_WHY_WORDS = 3  # settable with min_why_words
+# legal-form words a search may leave off a company name ("Northwind Billing" for "Northwind Billing Inc.")
+LEGAL_SUFFIXES = {"inc", "incorporated", "llc", "ltd", "limited", "corp", "corporation", "co", "company",
+                  "plc", "gmbh", "ag", "sa", "sas", "srl", "bv", "nv", "pty", "oy", "ab", "as", "kk"}
 MAX_NAME_CHARS = 200  # a company name or alias; longer is bad input
 UNICODE_DOTS = str.maketrans({"\u3002": ".", "\uff0e": ".", "\uff61": "."})  # read as "." by DNS
 FITS = ("yes", "no", "unsure")
@@ -329,6 +332,7 @@ class Findings:
 
 def check_seeds(data: dict, shared: Boundaries, found: Findings):
     floor = setting(data, "min_seeds", DEFAULT_MIN_SEEDS, True)
+    min_why = setting(data, "min_why_words", DEFAULT_MIN_WHY_WORDS, True)
     seeds = Companies(shared)
     names: dict[str, list] = {}
     for index, row in enumerate(list_of(data, "seeds", dict), start=1):
@@ -345,9 +349,9 @@ def check_seeds(data: dict, shared: Boundaries, found: Findings):
             found.add("seeds", f"duplicate seed {domain}", "list each company once")
             continue
         seeds.add(domain)
-        names[domain] = [compact(n) for n in given if compact(n)]
-        if words(why) < MIN_WHY_WORDS:
-            found.add("seeds", f"seed {domain} has no reason", f"write one line on why it is a good fit (at least {MIN_WHY_WORDS} words)")
+        names[domain] = sorted({form for n in given for form in name_forms(n)})
+        if words(why) < min_why:
+            found.add("seeds", f"seed {domain} has no reason", f"write one line on why it is a good fit (at least {min_why} words, a default)")
     count = len(seeds.exact)
     if count < floor:
         found.add("seeds", f"only {count} seeds (the floor is {floor}, a default)", f"add known-good companies until you have {floor}")
@@ -377,6 +381,17 @@ def check_seeds(data: dict, shared: Boundaries, found: Findings):
     if count and holdout and len(holdout) >= count:
         found.add("holdout", "no seed is left as a search input", "hold out some seeds, not all of them")
     return seeds, holdout, names
+
+
+def name_forms(name: str) -> list[str]:
+    """The compact name, plus the name without trailing legal-form words when something is left."""
+    tokens = plain(name).split()
+    forms = {compact(name)}
+    while tokens and tokens[-1] in LEGAL_SUFFIXES:
+        tokens.pop()
+        if tokens:
+            forms.add("".join(tokens))
+    return [f for f in forms if f]
 
 
 def name_in(name: str, value: str) -> bool:
@@ -480,6 +495,7 @@ def check_lanes(data: dict, holdout: list[str], names: dict, shared: Boundaries,
 def check_candidates(data: dict, lanes: list[dict], seeds: Companies, exclude: Companies,
                      shared: Boundaries, found: Findings) -> dict:
     rows = list_of(data, "candidates", dict)
+    min_quote = setting(data, "min_evidence_words", DEFAULT_MIN_EVIDENCE_WORDS, True)
     if not rows:
         found.add("candidates", "no candidates", "add one row per company the lanes found")
     judged = Companies(shared)
@@ -528,8 +544,8 @@ def check_candidates(data: dict, lanes: list[dict], seeds: Companies, exclude: C
             continue
         if not valid_url(text(url)):
             found.add("candidates", f"{domain} evidence url is not a web address", "give the full page address, starting with https://")
-        if words(text(quote)) < MIN_EVIDENCE_WORDS:
-            found.add("candidates", f"{domain} evidence has no quote of {MIN_EVIDENCE_WORDS} or more words", "copy the words on that page that show fit")
+        if words(text(quote)) < min_quote:
+            found.add("candidates", f"{domain} evidence has no quote of {min_quote} or more words (a default)", "copy the words on that page that show fit")
 
     found_any = Companies(shared)
     for lane in lanes:

@@ -229,6 +229,20 @@ class Holdout(unittest.TestCase):
         d["lanes"][2]["inputs"] = ["companies like Axiom"]
         self.assertFalse(has(d, "is in the search"))
 
+    def test_name_without_its_legal_suffix_leaks(self):
+        d = good()
+        d["seeds"][-2]["name"] = "Northwind Billing Inc."
+        d["lanes"][0]["inputs"].append("companies like Northwind Billing")
+        self.assertTrue(has(d, "held-out seed holdout-one.example is in the search"))
+        d = good()
+        d["seeds"][-2]["name"] = "Northwind Incorporated"
+        d["lanes"][0]["inputs"].append("companies like Northwind Inc.")
+        self.assertTrue(has(d, "held-out seed holdout-one.example is in the search"))
+        d = good()
+        d["seeds"][-2]["name"] = "Northwind Billing Inc."
+        d["lanes"][0]["inputs"].append("companies like Northwind Billingworks")
+        self.assertFalse(has(d, "is in the search"))
+
     def test_aliases_are_checked(self):
         d = good()
         d["seeds"][-1]["aliases"] = ["Tidal Clinics"]
@@ -594,6 +608,17 @@ class Lanes(unittest.TestCase):
         d["lanes"] = [empty, *d["lanes"][2:]]  # one empty lane and two that found companies
         d["lanes"][1]["found"] = sorted(set(d["lanes"][1]["found"]) | set(good()["lanes"][0]["found"]))
         self.assertTrue(has(d, "only 2 lanes found companies"))
+
+    def test_word_floors_are_settable(self):
+        d = good()
+        d["seeds"][0]["why"] = "Dental SaaS"
+        d["candidates"][5]["evidence"]["quote"] = "Dental software"
+        self.assertTrue(has(d, "has no reason"))
+        self.assertTrue(has(d, "evidence has no quote of 3 or more words"))
+        d["min_why_words"] = 2
+        d["min_evidence_words"] = 2
+        p = result(d)
+        self.assertTrue(p["ok"], p["reasons"])
 
     def test_unicode_evidence_url_is_a_web_address(self):
         d = good()
