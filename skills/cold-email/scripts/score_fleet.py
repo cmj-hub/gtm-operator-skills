@@ -282,7 +282,13 @@ def judge(row: dict, today: dt.date, t: dict) -> dict:
                reply_rate=round(reply_rate, 4), bounce_rate=round(bounce_rate, 4),
                blocklisted=bool(listed))
 
+    # an active domain's counts must be known before it earns any capacity credit
+    out["missing"] = missing if status == "active" else []
+
     def give(verdict: str, why: str, action: str = "") -> dict:
+        if out["missing"] and verdict in ("AUTH_FIX", "CHECK_AUTH"):
+            why += f"; {', '.join(missing)} also missing"
+            action += "; also add the missing counts from the sending tool"
         out.update(verdict=verdict, why=why, action=action)
         return out
 
@@ -365,8 +371,10 @@ def plan_capacity(domains: List[dict], data: dict, t: dict) -> Optional[dict]:
     active = [d for d in domains if d["status"] == "active"]
     burned = [d for d in active if d["verdict"] == "BURNED"]
     # a fixable problem earns credit against the buy; unknown counts do not (they may hide a burned domain)
-    repairable = sum(1 for d in domains if d["verdict"] in UNUSABLE_UNTIL_FIXED - {"NEEDS_DATA"})  # any status
-    unmeasured = sum(1 for d in domains if d["verdict"] == "NEEDS_DATA")
+    repairable = sum(1 for d in domains  # any status
+                     if d["verdict"] in UNUSABLE_UNTIL_FIXED - {"NEEDS_DATA"} and not d["missing"])
+    unmeasured = sum(1 for d in domains
+                     if d["verdict"] == "NEEDS_DATA" or (d["verdict"] in UNUSABLE_UNTIL_FIXED and d["missing"]))
     usable = sum(1 for d in active if d["verdict"] != "BURNED" and d["verdict"] not in UNUSABLE_UNTIL_FIXED)
     shortfall = max(0, target - usable * per)
     ready = [d for d in domains if d["status"] == "reserve" and d["ready"]]

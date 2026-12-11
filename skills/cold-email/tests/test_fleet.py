@@ -345,6 +345,15 @@ class ReviewRound5(unittest.TestCase):
         self.assertEqual((cap["repairable"], cap["unmeasured"], cap["waiting"], cap["buy"]), (0, 1, 0, 1))
         self.assertTrue(any("measure" in f for f in result["fixes"]), result["fixes"])
 
+    def test_unmeasured_domain_with_auth_trouble_is_not_repair_credit(self):
+        for auth in ("fail", "unknown"):
+            result = fleet.plan(dict(as_of="2026-12-10", daily_target=20, per_domain_daily=20,
+                                     domains=[dict(self.BURNED, auth=auth)]))
+            cap, d = result["capacity"], result["domains"][0]
+            self.assertEqual((cap["repairable"], cap["unmeasured"], cap["waiting"], cap["buy"]), (0, 1, 0, 1), auth)
+            self.assertIn("replies", d["why"], auth)
+            self.assertIn("missing counts", d["action"], auth)
+
     def test_adding_the_count_turns_it_into_a_held_cancel(self):
         result = fleet.plan(dict(as_of="2026-12-10", daily_target=20, per_domain_daily=20,
                                  domains=[dict(self.BURNED, replies=0)]))
