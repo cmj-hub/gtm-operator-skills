@@ -1,0 +1,11 @@
+{
+  "hypothesis": "Quoting the prospect's own job post in line one lifts positive replies over opening on the pain alone.",
+  "type": "copy",
+  "changes": ["copy", "infrastructure"],
+  "metric": "positive_reply_rate",
+  "min_sent_per_arm": 300,
+  "baseline": {"name": "pain-first opener", "sent": 140, "positive_replies": 1},
+  "variant": {"name": "job-post quote opener, from the new domains", "sent": 135, "positive_replies": 5},
+  "conclusion": "variant wins",
+  "about": ["copy"]
+}

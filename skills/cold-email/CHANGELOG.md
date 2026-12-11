@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased: fleet and test modes
+
+### Added
+- `fleet` mode and `scripts/score_fleet.py`: one verdict per sending domain each week (keep, fix, cancel, promote, buy) from age, sends, replies, bounces, auth, blocklist and placement. Sample floors come before any cancel, fixable auth is never cancelled, bounces are classified (list vs sender) before the domain is blamed, and a cancel that would leave the fleet short becomes HOLD_CANCEL. `proposed_cancel` refuses any cancel the numbers do not support. Plans only.
+- `test` mode and `scripts/score_experiment.py`: an experiment card (one change, sending setup fixed, positive replies per sent, a floor of 200+ sends per arm) and a readout check (no call before the floor, no winner on under 10 positives or p of 0.05 or more, no claim outside the test type).
+- `rhythm` runs `fleet` on Monday and writes Friday's one lever as a `test` card. Examples `fleet.json`, `fleet-healthy.json`, `experiment.json`, `experiment-early.json`; tests `test_fleet.py`, `test_experiment.py`; evals `fleet-keep-cancel`, `ab-test-readout`.
+
 ## Unreleased — public sample withdrawal
 
 - Removed bundled CSV datasets and references. Private-input CLI support remains.
