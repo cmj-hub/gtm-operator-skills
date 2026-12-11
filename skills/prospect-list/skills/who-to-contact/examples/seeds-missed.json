@@ -1,0 +1,222 @@
+{
+  "seeds": [
+    {
+      "domain": "harbor-ledger.example",
+      "why": "Fictional: sells billing software to small clinics with a two-person sales team"
+    },
+    {
+      "domain": "tidewell.example",
+      "why": "Fictional: sells scheduling software to small clinics and books demos from outbound"
+    },
+    {
+      "domain": "quillmark.example",
+      "why": "Fictional: sells compliance tooling to clinic groups, founder-led sales"
+    },
+    {
+      "domain": "brightfield.example",
+      "why": "Fictional: sells inventory software to clinic groups and hires one sales rep at a time"
+    },
+    {
+      "domain": "copperline.example",
+      "why": "Fictional: sells patient messaging to small clinics, first sales hire this year"
+    },
+    {
+      "domain": "holdout-one.example",
+      "why": "Fictional: sells records software to small clinics with the same outbound motion"
+    },
+    {
+      "domain": "holdout-two.example",
+      "why": "Fictional: sells payments tooling to clinic groups, same stage and buyer"
+    }
+  ],
+  "holdout": [
+    "holdout-one.example",
+    "holdout-two.example"
+  ],
+  "exclude": [
+    "existing-customer.example",
+    "direct-rival.example",
+    "do-not-contact.example"
+  ],
+  "lanes": [
+    {
+      "name": "same-description",
+      "searched": "Companies whose own site describes the same product for the same buyer as the seeds",
+      "inputs": [
+        "clinic practice software",
+        "harbor-ledger.example",
+        "tidewell.example"
+      ],
+      "rows": 40,
+      "new_rows": 40
+    },
+    {
+      "name": "same-tools",
+      "searched": "Companies that list the same tools in their stack",
+      "inputs": [
+        "quillmark.example",
+        "brightfield.example"
+      ],
+      "rows": 30,
+      "new_rows": 12
+    },
+    {
+      "name": "same-hiring",
+      "searched": "Companies hiring a first outbound sales role this quarter",
+      "inputs": [
+        "first outbound sales hire",
+        "copperline.example"
+      ],
+      "rows": 25,
+      "new_rows": 2
+    }
+  ],
+  "candidates": [
+    {
+      "domain": "harbor-ledger.example",
+      "lanes": [
+        "same-description"
+      ],
+      "fit": "yes",
+      "evidence": {
+        "url": "https://harbor-ledger.example/about",
+        "quote": "We sell practice software to independent clinics."
+      }
+    },
+    {
+      "domain": "tidewell.example",
+      "lanes": [
+        "same-description"
+      ],
+      "fit": "yes",
+      "evidence": {
+        "url": "https://tidewell.example/about",
+        "quote": "Our two-person sales team books demos with clinic owners."
+      }
+    },
+    {
+      "domain": "quillmark.example",
+      "lanes": [
+        "same-description"
+      ],
+      "fit": "yes",
+      "evidence": {
+        "url": "https://quillmark.example/about",
+        "quote": "Built for clinic groups with under fifty staff."
+      }
+    },
+    {
+      "domain": "holdout-one.example",
+      "lanes": [
+        "same-tools"
+      ],
+      "fit": "yes",
+      "evidence": {
+        "url": "https://holdout-one.example/about",
+        "quote": "Join us as our first outbound sales hire."
+      }
+    },
+    {
+      "domain": "lookalike-0.example",
+      "lanes": [
+        "same-tools"
+      ],
+      "fit": "yes",
+      "evidence": {
+        "url": "https://lookalike-0.example/about",
+        "quote": "We help small clinics replace paper intake forms."
+      }
+    },
+    {
+      "domain": "lookalike-1.example",
+      "lanes": [
+        "same-tools"
+      ],
+      "fit": "yes",
+      "evidence": {
+        "url": "https://lookalike-1.example/about",
+        "quote": "Software for independent clinic managers."
+      }
+    },
+    {
+      "domain": "lookalike-2.example",
+      "lanes": [
+        "same-tools"
+      ],
+      "fit": "yes",
+      "evidence": {
+        "url": "https://lookalike-2.example/about",
+        "quote": "Trusted by clinic groups across three regions."
+      }
+    },
+    {
+      "domain": "lookalike-3.example",
+      "lanes": [
+        "same-tools"
+      ],
+      "fit": "yes",
+      "evidence": {
+        "url": "https://lookalike-3.example/about",
+        "quote": "We sell to clinic owners who run their own books."
+      }
+    },
+    {
+      "domain": "lookalike-4.example",
+      "lanes": [
+        "same-tools"
+      ],
+      "fit": "yes",
+      "evidence": {
+        "url": "https://lookalike-4.example/about",
+        "quote": "Founder-led sales into small clinic groups."
+      }
+    },
+    {
+      "domain": "lookalike-5.example",
+      "lanes": [
+        "same-tools"
+      ],
+      "fit": "yes",
+      "evidence": {
+        "url": "https://lookalike-5.example/about",
+        "quote": "Our pricing is built for single-site clinics."
+      }
+    },
+    {
+      "domain": "lookalike-6.example",
+      "lanes": [
+        "same-tools"
+      ],
+      "fit": "yes",
+      "evidence": {
+        "url": "https://lookalike-6.example/about",
+        "quote": "Sales development rep for our clinic software."
+      }
+    },
+    {
+      "domain": "lookalike-7.example",
+      "lanes": [
+        "same-tools"
+      ],
+      "fit": "yes",
+      "evidence": {
+        "url": "https://lookalike-7.example/about",
+        "quote": "We sell practice software to independent clinics."
+      }
+    },
+    {
+      "domain": "wrong-size.example",
+      "lanes": [
+        "same-hiring"
+      ],
+      "fit": "no"
+    },
+    {
+      "domain": "unclear-motion.example",
+      "lanes": [
+        "same-hiring"
+      ],
+      "fit": "unsure"
+    }
+  ]
+}

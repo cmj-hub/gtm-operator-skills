@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased: seeds mode
+
+### Added
+- `seeds` mode (`skills/who-to-contact/modes/seeds.md`) and `scripts/score_seeds.py`: known-good customers to a qualified company list. Checks `gtm/seeds.json`: 5 or more seeds each with a reason, 2 or more held-out seeds that were never a search input, the lanes that were run, and one row per company judged yes, no or unsure. Refuses a kept row with no evidence (a page address and the words on it), an unsure row counted as kept, duplicate domains, a kept domain on `exclude`, and any held-out seed the sweep did not find (recall). A last lane that still adds 10% or more new rows is "keep sweeping", not a pass. The floors and the dry limit are defaults, settable in the file.
+- Examples `seeds-good.json` and `seeds-missed.json`; tests `tests/test_seeds.py`; evals `seeds-company-list` and `seeds-holdout-missed`.
+- `argument-hint` and `allowed-tools` carry `seeds`; the pack still has one skill.
+
 ## 0.4.0 — 2026-10-04
 
 - The draft lives at `gtm/list.json` (the suite's shared work folder), not a scratch `draft.json`.

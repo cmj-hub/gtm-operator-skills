@@ -60,6 +60,18 @@ npx skills add cmj-hub/claude-prospect-list --skill '*' -g --full-depth -y -a cl
 
 Swap `claude-code` for `cursor`, `codex`, `grok`, `github-copilot`, `windsurf`, `cline`, or `opencode`. The scorer is Python in this repo. It does not call a paid API, and it does not buy data.
 
+## Build the company list first: `seeds` mode
+
+Start from about ten companies you already know are a good fit, hold two back, sweep several different searches for lookalikes, judge every row on evidence, and stop when a new lane adds almost nothing. The proof the sweep is wide enough is recall: it has to find the seeds you held back.
+
+```bash
+cd skills/who-to-contact
+python3 scripts/score_seeds.py --file examples/seeds-good.json     # exit 0
+python3 scripts/score_seeds.py --file examples/seeds-missed.json   # exit 1: a held-out seed was not found
+```
+
+In Claude Code: `/prospect-list:who-to-contact seeds`. The draft is `gtm/seeds.json`. The floors (5 seeds, 3 lanes, a last lane under 10% new rows) are defaults you can set in the file. You run the searches with the tools you already have; the scorer checks the sweep and never calls a service. After a pass it points to the qualify-before-enrich pack for the row-level ICP check, then back here for people.
+
 ## What you walk out with in 15 minutes
 
 ```bash
@@ -77,6 +89,8 @@ The good draft exits 0 and prints a list score from a signal. The title-only dra
 | `skills/who-to-contact/SKILL.md` | The skill: what a signal is, how to pick the slot, the checklist. |
 | `skills/who-to-contact/scripts/score.py` | The scorer. Exit 0 scored, 1 refused, 2 unreadable input. |
 | `skills/who-to-contact/examples/` | Good, hold, title-only, and persona-label drafts. |
+| `skills/who-to-contact/modes/seeds.md` | The `seeds` mode: known-good customers to a qualified company list. |
+| `skills/who-to-contact/scripts/score_seeds.py` | Checks `gtm/seeds.json`: seeds, held-out recall, evidence, a dry last lane. Exit 0 pass, 1 refused or keep sweeping, 2 unreadable input. |
 | `.claude-plugin/` | Plugin and marketplace manifests for Claude Code, and the plugin icon. |
 | `tests/` | `python3 -m unittest discover -s tests` |
 
@@ -86,7 +100,7 @@ It will not send the list. It does not buy data. It will not accept a title-only
 
 ## The data step this pack leaves to you
 
-This pack scores who earns a slot this week from a public signal. Building the company universe and verifying emails sit outside the pack.
+This pack scores who earns a slot this week from a public signal. Verifying emails sits outside the pack. Building the company universe is the `seeds` mode: you bring the searches, the pack checks the sweep.
 
 - [Build a company list](https://thegtmdirectory.com/jobs/build-a-company-list): grow the account set that signals can attach to
 - [Verify an email](https://thegtmdirectory.com/jobs/verify-an-email): confirm deliverable before any send
