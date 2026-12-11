@@ -598,5 +598,70 @@ class ThirdReviewRegressions(unittest.TestCase):
         self.assertEqual(result.stdout, "")
 
 
+class FourthReviewRegressions(unittest.TestCase):
+    def test_spaced_dotted_acronyms_are_preserved(self):
+        for raw in ("Acme R. O. S. A.", "Acme A. B. C. O."):
+            with self.subTest(raw=raw):
+                self.assertEqual(company(raw), (raw, OK, ""))
+        self.assertEqual(company("Acme S. A."), ("Acme", OK, ""))
+
+    def test_all_supported_company_suffixes_hold_in_given_field(self):
+        for suffix in sorted(names.LEGAL_SUFFIXES):
+            for spelling in (suffix.upper(), ". ".join(suffix.upper()) + "."):
+                with self.subTest(spelling=spelling):
+                    self.assertEqual(first("Acme " + spelling)[1], HOLD)
+        for raw in ("Acme,Incorporated", "Acme LLP, Jane", "Acme L. L. P., Jane"):
+            with self.subTest(raw=raw):
+                self.assertEqual(first(raw)[1], HOLD)
+
+    def test_reserved_output_columns_refuse_before_any_write_or_report(self):
+        for column in ("first_name_clean", "company_clean", "name_status", "name_hold_reason", " NAME_STATUS "):
+            with self.subTest(column=column), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "list.jsonl"
+                rows = [dict(email="a@b.example", first_name="Jane"),
+                        dict(email="b@b.example", first_name="Mary Ann Smith", **{column: CANARY})]
+                original = "\n".join(json.dumps(row) for row in rows)
+                path.write_text(original, encoding="utf-8")
+                result = run(["--file", str(path), "--write"])
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertNotIn(CANARY, result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertEqual(path.read_text(), original)
+                self.assertEqual([p.name for p in Path(tmp).iterdir()], ["list.jsonl"])
+                self.assertEqual(run(["--file", str(path), "--json"]).returncode, 0)
+
+    def test_unicode_company_words_use_letter_counts_and_normal_case(self):
+        for raw, want in (("МОСКВА", "Москва"), ("ΑΘΗΝΑ", "Αθηνα"),
+                          ("ÉLAN FOODS", "Élan Foods"), ("БЕРЕГ ГРУПП", "Берег Групп")):
+            with self.subTest(raw=raw):
+                self.assertEqual(company(raw), (want, OK, ""))
+        self.assertEqual(company("ÉLAN FOODS", acronym_max=4), ("ÉLAN Foods", OK, ""))
+        self.assertTrue(names.is_acronym("BCDF", 3))
+        self.assertFalse(names.is_acronym("BCDF", 1))
+
+    def test_separated_initials_hold_and_real_names_survive(self):
+        for raw in ("J-P", "A-J", "Dr. J-P Smith", "J'P", "J’P", "J-P-Q"):
+            with self.subTest(raw=raw):
+                self.assertEqual(first(raw)[1], HOLD)
+        for raw in ("Jean-Luc", "O'Neil", "O’Neil"):
+            self.assertEqual(first(raw), (raw, OK, ""))
+
+    def test_titled_people_with_middle_names_hold_as_companies(self):
+        for raw in ("Dr. Jane Ann Quill", "Dr. Jane Ann Quill LLC",
+                    "Dr. Jane Ann Marie Quill LLC"):
+            with self.subTest(raw=raw):
+                self.assertEqual(company(raw)[1], HOLD)
+        self.assertEqual(company("Jane Ann Quill Foods LLC"), ("Jane Ann Quill Foods", OK, ""))
+
+    def test_punctuation_wrapped_words_keep_casing_and_uncertainty(self):
+        for raw, want in (("ACME (EUROPE) LLC", "Acme (Europe)"),
+                          ("ACME [EUROPE] LLC", "Acme [Europe]"),
+                          ("ACME (MCDONALD) LLC", "Acme (McDonald)")):
+            with self.subTest(raw=raw):
+                self.assertEqual(company(raw), (want, OK, ""))
+        self.assertEqual(company("ACME (MACDONALD) LLC")[1], HOLD)
+
+
 if __name__ == "__main__":
     unittest.main()

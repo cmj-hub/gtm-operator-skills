@@ -3,6 +3,12 @@
 ## Unreleased: name cleaning
 
 ### Fixed
+- Spaced dotted acronyms remain intact when their tail resembles a legal suffix.
+- All recognized legal suffixes, including dotted forms, hold in first-name fields.
+- Name output refuses reserved-column collisions before reporting or writing, preserving prior annotations.
+- Company casing counts Unicode letters, limits consonant inference to ASCII, and preserves surrounding punctuation.
+- Separated initials hold without rejecting full hyphenated or apostrophe names.
+- Titled people with middle names hold as companies before and after suffix removal.
 - Hyphenated roles hold while hyphenated given names remain supported.
 - Name cleaning normalizes canonical Unicode accents and accepts combining marks within letter sequences.
 - Legal suffix removal handles unspaced commas and spaced dotted letters without removing word substrings.

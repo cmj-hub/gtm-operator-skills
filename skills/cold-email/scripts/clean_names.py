@@ -21,7 +21,7 @@ USAGE:
     python3 clean_names.py --file prospects.jsonl --json
     python3 clean_names.py --file gtm/send-list.jsonl --write   # also writes
         send-list.names.jsonl: every input field, plus first_name_clean,
-        company_clean, name_status and name_hold_reason
+        company_clean, name_status and name_hold_reason (existing columns refused)
     python3 clean_names.py --stdin < gtm/send-list.jsonl
     python3 clean_names.py --file gtm/send-list.csv --acronym-max 4
     (--input is the old name for --file; --format json is the same as --json)
@@ -278,7 +278,8 @@ def clean_first_name(raw: str, last_name: str = "") -> Result:
         return hold("digits or symbols in the name")
 
     # Inspect the entire field before choosing a comma component.
-    if any(key_of(t) in ROLE_WORDS for t in re.split(r"[\s,\-]+", text)):
+    if (any(key_of(t) in ROLE_WORDS for t in re.split(r"[\s,\-]+", text))
+            or any(LEGAL_SUFFIX_RE.search(part.strip()) for part in text.split(","))):
         return hold("a role or company in the name field")
     last = " ".join((last_name or "").split()).lower()
     parts = [p.strip() for p in text.split(",")]
@@ -314,6 +315,10 @@ def clean_first_name(raw: str, last_name: str = "") -> Result:
 
     given = words[0].strip(".,")
     letters = given.replace(".", "")
+    components = re.split(r"['’\-]", given)
+    if len(components) > 1 and all(sum(c.isalpha() for c in part) == 1
+           and any(c.lower() != c.upper() for c in part) for part in components):
+        return hold("initials, not a given name")
     if "." in given or (len(letters) <= 1 and any(c.lower() != c.upper() for c in letters)):
         return hold("a bare initial, not a name" if len(words) == 1 else "starts with an initial")
     if len(words) > 1 and last and given.lower() == last:
@@ -364,6 +369,8 @@ def strip_legal_suffixes(words: List[str]) -> List[str]:
         match = LEGAL_SUFFIX_RE.search(text)
         if not match:
             break
+        if re.search(r"(?:^|\s)[^\W\d_]\.\s*$", text[:match.start()]):
+            break  # The suffix is the tail of a larger spaced dotted acronym.
         prefix = text[:match.start()].rstrip(",; .(")
         if re.sub(r"[^a-z]", "", match.group().lower()) == "co" and re.search(r"(?:^|\s)(?:&|and)$", prefix, re.I):
             break  # "Smith & Co" is the name, not a suffix
@@ -374,12 +381,14 @@ def strip_legal_suffixes(words: List[str]) -> List[str]:
 def is_acronym(token: str, acronym_max: int) -> bool:
     if any(c.isdigit() or c == "&" for c in token):
         return True
-    letters = re.sub(r"[^A-Za-z]", "", token)
+    letters = "".join(c for c in unicodedata.normalize("NFC", token) if c.isalpha())
     if not letters:
         return True
     if len(letters) <= acronym_max and letters.lower() not in SMALL_WORDS:
         return True
-    return len(letters) <= 6 and not (set(letters) & VOWELS)
+    # The consonant heuristic only knows ASCII vowels. Other alphabets and
+    # accented words use the Unicode length rule above, then normal casing.
+    return letters.isascii() and len(letters) <= 2 * acronym_max and not (set(letters) & VOWELS)
 
 
 def fix_all_caps(words: List[str], acronym_max: int) -> Optional[List[str]]:
@@ -391,16 +400,18 @@ def fix_all_caps(words: List[str], acronym_max: int) -> Optional[List[str]]:
         elif low in SMALL_WORDS and i > 0:
             out.append(tok.lower())
         else:
-            fixed = title_token(tok)
+            wrapped = re.fullmatch(r"([^\w]*)(.*?)([^\w]*)", tok)
+            prefix, core, suffix = wrapped.groups()
+            fixed = title_token(core)
             if fixed is None:
                 return None
-            out.append(re.sub(r"(['’])S$", r"\1s", fixed))
+            out.append(prefix + re.sub(r"(['’])S$", r"\1s", fixed) + suffix)
     return out
 
 
 def clean_company(raw: str, first_name: str = "", last_name: str = "",
                   acronym_max: int = DEFAULT_ACRONYM_MAX) -> Result:
-    text = " ".join((raw or "").split())
+    text = unicodedata.normalize("NFC", " ".join((raw or "").split()))
     if not text:
         return hold("empty")
     if looks_like_domain(text):
@@ -413,7 +424,7 @@ def clean_company(raw: str, first_name: str = "", last_name: str = "",
         return hold("empty after removing the tagline")
     words = head[0].split()
     keys = [key_of(t) for t in words]
-    if len(words) <= 3 and len(words) > 1 and keys[0] in HONORIFICS:
+    if len(words) > 1 and keys[0] in HONORIFICS:
         return hold("looks like a person's name (title)")
     if 1 < len(words) <= 4 and post_key(words[-1]) in POSTNOMINALS:
         return hold("looks like a person's name (credential)")
@@ -421,7 +432,7 @@ def clean_company(raw: str, first_name: str = "", last_name: str = "",
     before_suffixes = " ".join(words)
     words = strip_legal_suffixes(words)
     keys = [key_of(t) for t in words]
-    if 1 < len(words) <= 3 and keys[0] in HONORIFICS:
+    if len(words) > 1 and keys[0] in HONORIFICS:
         return hold("looks like a person's name (title)")
     if 1 < len(words) <= 4 and post_key(words[-1]) in POSTNOMINALS:
         return hold("looks like a person's name (credential)")
@@ -516,6 +527,9 @@ def format_text(name: str, summary: dict) -> str:
 
 
 def write_names(path: Path, rows: List[Dict[str, str]], results: List[dict]) -> Path:
+    reserved = {"first_name_clean", "company_clean", "name_status", "name_hold_reason"}
+    if any(reserved.intersection(row) for row in rows):
+        fail_input("reserved output columns already exist; rename them before --write")
     out_path = Path(f"{path.with_suffix('')}.names.jsonl")
     # Stage a complete file, then publish without replacing any existing entry.
     # A hard link is atomic and refuses files, directories and dangling symlinks.
@@ -558,7 +572,7 @@ def run_main() -> int:
     parser.add_argument("--json", action="store_true", help="Print one JSON object")
     parser.add_argument("--format", default="text", choices=["text", "json"])
     parser.add_argument("--acronym-max", default=str(DEFAULT_ACRONYM_MAX), metavar="N",
-                        help=f"Keep ALL CAPS company words up to N letters as acronyms (default {DEFAULT_ACRONYM_MAX})")
+                        help=f"Keep acronyms up to N Unicode letters, or 2*N ASCII consonants (default N={DEFAULT_ACRONYM_MAX})")
     parser.add_argument("--write", action="store_true", help="Write <input>.names.jsonl with the cleaned values")
     args = parser.parse_args()
 
