@@ -79,6 +79,7 @@ FITS = ("yes", "no", "unsure")
 
 LABEL = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
 DOMAIN_RE = re.compile(rf"^{LABEL}(?:\.{LABEL})+$")
+UNICODE_HOST_IN_TEXT = re.compile(r"(?<![\w-])[^\W_](?:[\w-]*[^\W_])?(?:\.[^\W_](?:[\w-]*[^\W_])?)+")
 HOST_IN_TEXT = re.compile(rf"(?<![a-z0-9]){LABEL}(?:\.{LABEL})+(?![a-z0-9-]|\.[a-z0-9])")
 SCHEME_RE = re.compile(r"^[a-z][a-z0-9+.-]*://")
 
@@ -96,6 +97,7 @@ EXAMPLE = (
 
 def fail_input(message: str) -> NoReturn:
     print(f"error: {message}", file=sys.stderr)
+    print("Next: fix the input to match modes/seeds.md, then run this again.", file=sys.stderr)
     raise SystemExit(2)
 
 
@@ -198,11 +200,22 @@ def setting(data: dict, key: str, default, whole: bool):
     return value
 
 
+def ascii_host(host: str) -> str:
+    """A Unicode host in its ASCII (punycode) spelling, so bücher.de and xn--bcher-kva.de match.
+    A host that cannot be encoded is returned unchanged and later fails the domain check."""
+    if host.isascii():
+        return host
+    try:
+        return host.encode("idna").decode("ascii")
+    except UnicodeError:
+        return host
+
+
 def norm(value: str) -> str:
-    """Lowercase host: no scheme, path, port, user, www. or trailing dot."""
+    """Lowercase ASCII host: no scheme, path, port, user, www. or trailing dot."""
     host = SCHEME_RE.sub("", value.strip().lower().translate(UNICODE_DOTS))
     host = re.split(r"[/?#\s]", host, maxsplit=1)[0]
-    host = host.rsplit("@", 1)[-1].split(":", 1)[0].rstrip(".")
+    host = ascii_host(host.rsplit("@", 1)[-1].split(":", 1)[0].rstrip("."))
     return host[4:] if host.startswith("www.") else host
 
 
@@ -242,7 +255,7 @@ def valid_url(value: str) -> bool:
 # other country code (app.acme.de, app.me.ai) cannot be read offline: the scorer refuses it until
 # the operator names the company domain in `company_domains`.
 COUNTRY_SUFFIXES = {
-    "co.uk", "org.uk", "me.uk", "ltd.uk", "plc.uk", "net.uk", "ac.uk", "gov.uk", "sch.uk",
+    "co.uk", "org.uk", "me.uk", "ltd.uk", "plc.uk", "net.uk", "ac.uk", "gov.uk",
     "com.au", "net.au", "org.au", "edu.au", "gov.au",
     "co.nz", "net.nz", "org.nz", "ac.nz", "govt.nz", "school.nz",
     "co.jp", "ne.jp", "or.jp", "ac.jp", "go.jp",
@@ -392,7 +405,9 @@ def leaks(texts: list[str], holdout: list[str], names: dict, bounds: Boundaries)
         held.add(domain)
     out: list[str] = []
     for value in (r for t in texts for r in readings(t)):
-        for host in HOST_IN_TEXT.findall(value.lower()):
+        hosts = HOST_IN_TEXT.findall(value.lower())
+        hosts += [ascii_host(h) for h in UNICODE_HOST_IN_TEXT.findall(value.lower()) if not h.isascii()]
+        for host in hosts:
             match = held.find(norm(host))
             if match and match not in out:
                 out.append(match)

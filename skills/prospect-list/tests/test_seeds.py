@@ -300,6 +300,29 @@ class Holdout(unittest.TestCase):
                     d["lanes"][0]["searched"] += " " + query
                 self.assertTrue(has(d, "held-out seed holdout-one.example is in the search"), (query, field))
 
+    def test_unicode_spelling_of_a_holdout_leaks(self):
+        d = json.loads(json.dumps(good()).replace("holdout-one.example", "xn--bcher-kva.de"))
+        for seed in d["seeds"]:
+            if seed["domain"] == "xn--bcher-kva.de":
+                seed["name"] = "Northwind Books"
+        self.assertEqual(result(d)["recall"]["missed"], [])
+        d["lanes"][0]["inputs"].append("companies like https://b\u00fccher.de/about")
+        self.assertTrue(has(d, "held-out seed xn--bcher-kva.de is in the search"))
+
+    def test_unicode_domain_field_is_the_same_company(self):
+        d = good()
+        d["exclude"].append("b\u00fccher.de")
+        d["candidates"].append(yes("xn--bcher-kva.de"))
+        d["lanes"][0]["found"].append("xn--bcher-kva.de")
+        self.assertEqual(result(d)["kept"], 8)
+
+    def test_wildcard_country_suffix_is_not_merged(self):
+        d = good()
+        d["candidates"] += [yes("oak.hants.sch.uk"), yes("elm.hants.sch.uk")]
+        d["lanes"][0]["found"] += ["oak.hants.sch.uk", "elm.hants.sch.uk"]
+        self.assertFalse(has(d, "duplicate company"))
+        self.assertTrue(has(d, "cannot tell which company"))
+
     def test_overlapping_company_domains_refused(self):
         d = good()
         d["company_domains"] = ["holdout-one.example", "app.holdout-one.example"]
@@ -662,6 +685,7 @@ class BadInput(unittest.TestCase):
                 r = score(case)
                 self.assertEqual(r.returncode, 2)
                 self.assertNotIn(CANARY, r.stdout + r.stderr)
+                self.assertTrue((r.stdout + r.stderr).strip().splitlines()[-1].startswith("Next:"))
                 self.assertNotIn("Traceback", r.stderr)
 
     def test_huge_and_non_finite_numbers_exit_2(self):
@@ -681,6 +705,13 @@ class BadInput(unittest.TestCase):
             input=b"\xff\xfe" + CANARY.encode(), capture_output=True, timeout=20)
         self.assertEqual(r.returncode, 2)
         self.assertNotIn(CANARY.encode(), r.stdout + r.stderr)
+
+    def test_every_bad_input_path_ends_with_next(self):
+        runs = [run(["--stdin"], stdin="{"), run(["--stdin"], stdin='{"seeds":"x"}'),
+                run(["--file", str(EXAMPLES / "nope.json")]), run([]), run(["--bogus"])]
+        for r in runs:
+            self.assertEqual(r.returncode, 2)
+            self.assertTrue(r.stderr.strip().splitlines()[-1].startswith("Next:"), r.stderr)
 
     def test_missing_file_and_no_source(self):
         self.assertEqual(run(["--file", str(EXAMPLES / "nope.json")]).returncode, 2)
