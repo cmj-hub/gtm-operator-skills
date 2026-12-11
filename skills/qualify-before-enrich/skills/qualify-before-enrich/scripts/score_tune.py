@@ -62,12 +62,14 @@ OPENERS = {"is", "are", "was", "were", "does", "do", "did", "has", "have", "had"
 READER_SUBJECT = re.compile(r"^\S+\s+(?:you|we|I)\b", re.I)
 CONTRACTIONS = {word + "n't" for word in OPENERS if word not in {"can", "will", "may"}}
 CONTRACTIONS.update({"can't", "won't", "shan't"})
-# Requests can address arbitrary people, not just a fixed list of pronouns.
-# Keep direct questions about a company's capabilities available.
+# A request asks someone to describe the company ("Can someone describe what this company sells?").
+# A capability question has the company doing the verb to something else ("Can this vendor
+# summarize clinical notes?"), so only a describe-verb aimed back at the company is a request.
 INDIRECT_REQUEST = re.compile(
     r"^(?:can|could|will|would|should|may|might)\s+"
     r"(?!(?:this|that|the)\s+(?:company|business|firm|organization)\b)"
-    r".+?\s+(?:describe|explain|list|summari[sz]e|tell|outline)\b", re.I)
+    r".+?\s+(?:describe|explain|list|summari[sz]e|tell|outline)\s+(?:me\s+|us\s+)?"
+    r"(?:what|how|who|which|why|where|whether|(?:this|that|the)\s+company\b|its\b|their\b)", re.I)
 TERMINAL_OR_NOT = re.compile(r"\s+or\s+not\s*([?.!]?)$", re.I)
 HOSTNAME = re.compile(
     r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"

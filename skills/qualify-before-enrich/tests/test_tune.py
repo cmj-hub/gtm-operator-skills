@@ -167,7 +167,11 @@ class Question(unittest.TestCase):
     def test_company_capability_questions_still_pass(self):
         for text in ("Can this company accept deposits?",
                      "Does this company describe its products online?",
-                     "Can this company describe its products online?"):
+                     "Can this company describe its products online?",
+                     "Can this vendor summarize clinical notes?",
+                     "Can this provider summarize customer calls?",
+                     "Can Acme summarize medical records?",
+                     "Can its software summarize clinical notes?"):
             with self.subTest(text=text):
                 self.assertEqual(score(draft(question=dict(QUESTION, text=text))).returncode, 0)
 
