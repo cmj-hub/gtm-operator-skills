@@ -308,6 +308,7 @@ class Cli(unittest.TestCase):
 class BadInput(unittest.TestCase):
     def assert_refused(self, result):
         self.assertEqual(result.returncode, 2)
+        self.assertTrue(result.stderr.strip().splitlines()[-1].startswith("Next: "), result.stderr)
         self.assertNotIn("Traceback", result.stderr)
         self.assertNotIn(CANARY, result.stderr + result.stdout)
 
@@ -351,6 +352,7 @@ class BadInput(unittest.TestCase):
         result = subprocess.run([sys.executable, str(ROOT / "scripts" / "clean_names.py"), "--stdin"],
                                 input=b"\xff\xfe" + CANARY.encode(), capture_output=True, timeout=10)
         self.assertEqual(result.returncode, 2)
+        self.assertTrue(result.stderr.strip().splitlines()[-1].startswith(b"Next: "), result.stderr)
         self.assertNotIn(CANARY.encode(), result.stderr + result.stdout)
 
 
@@ -443,6 +445,7 @@ class ReviewRegressions(unittest.TestCase):
 
     def assert_bad(self, result):
         self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertTrue(result.stderr.strip().splitlines()[-1].startswith("Next: "), result.stderr)
         self.assertNotIn(CANARY, result.stdout + result.stderr)
         self.assertNotIn("Traceback", result.stdout + result.stderr)
         self.assertEqual(result.stdout, "")
@@ -593,6 +596,7 @@ class ThirdReviewRegressions(unittest.TestCase):
 
     def assert_bad(self, result):
         self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertTrue(result.stderr.strip().splitlines()[-1].startswith("Next: "), result.stderr)
         self.assertNotIn(CANARY, result.stdout + result.stderr)
         self.assertNotIn("Traceback", result.stdout + result.stderr)
         self.assertEqual(result.stdout, "")
@@ -624,6 +628,7 @@ class FourthReviewRegressions(unittest.TestCase):
                 path.write_text(original, encoding="utf-8")
                 result = run(["--file", str(path), "--write"])
                 self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertTrue(result.stderr.strip().splitlines()[-1].startswith("Next: "), result.stderr)
                 self.assertEqual(result.stdout, "")
                 self.assertNotIn(CANARY, result.stderr)
                 self.assertNotIn("Traceback", result.stderr)
@@ -661,6 +666,41 @@ class FourthReviewRegressions(unittest.TestCase):
             with self.subTest(raw=raw):
                 self.assertEqual(company(raw), (want, OK, ""))
         self.assertEqual(company("ACME (MACDONALD) LLC")[1], HOLD)
+
+
+class FifthReviewRegressions(unittest.TestCase):
+    def test_confirmed_surnames_are_not_roles(self):
+        for given, surname in (("John", "Sales"), ("James", "Head"), ("Steve", "Jobs")):
+            for raw in (given + " " + surname, surname + ", " + given,
+                        given + ", " + surname, "Dr. " + given + " " + surname + ", PhD"):
+                with self.subTest(raw=raw):
+                    self.assertEqual(first(raw, surname), (given, OK, ""))
+                    result = run(["--stdin", "--json"], stdin=json.dumps(
+                        dict(email="a@b.example", first_name=raw, last_name=surname)))
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(json.loads(result.stdout)["results"][0]["first_name"]["cleaned"], given)
+            self.assertEqual(first(given + " " + surname)[1], HOLD)
+        for raw, surname in (("Sales", "Sales"), ("Sales John", "Sales"),
+                             ("John Sales Team", "Sales"), ("Sales Team, John", "Team"),
+                             ("John Sales CEO", "Sales"), ("John LLC", "LLC"),
+                             ("Co-Founder", "Founder"), ("Sales, John Head", "Head")):
+            with self.subTest(raw=raw, surname=surname):
+                self.assertEqual(first(raw, surname)[1], HOLD)
+
+    def test_suffix_removal_holds_unbalanced_parentheses(self):
+        for raw in ("Acme (India Pvt. Ltd.)", "ACME (INDIA PVT. LTD.)",
+                    "Acme (Europe Ltd.)", "Acme ((India Pvt. Ltd.))"):
+            with self.subTest(raw=raw):
+                self.assertEqual(company(raw)[1], HOLD)
+                self.assertEqual(company(raw)[0], "")
+                result = run(["--stdin", "--json"], stdin=json.dumps(
+                    dict(email="a@b.example", company=raw)))
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(json.loads(result.stdout)["results"][0]["company"]["status"], HOLD)
+        for raw, want in (("Acme (LLC)", "Acme"), ("Acme (Pvt. Ltd.)", "Acme"),
+                          ("Acme (Europe) LLC", "Acme (Europe)"),
+                          ("Acme ((Europe)) LLC", "Acme ((Europe))")):
+            self.assertEqual(company(raw), (want, OK, ""))
 
 
 if __name__ == "__main__":

@@ -3,6 +3,9 @@
 ## Unreleased: name cleaning
 
 ### Fixed
+- Confirmed surnames such as Sales, Head and Jobs no longer trigger role holds in supported full-name formats; roles elsewhere and company suffixes still hold.
+- Company suffix removal holds results with unbalanced parentheses instead of approving a malformed merge field.
+- Every name-cleaner bad-input exit ends with a sanitized corrective `Next:` line on stderr.
 - Spaced dotted acronyms remain intact when their tail resembles a legal suffix.
 - All recognized legal suffixes, including dotted forms, hold in first-name fields.
 - Name output refuses reserved-column collisions before reporting or writing, preserving prior annotations.

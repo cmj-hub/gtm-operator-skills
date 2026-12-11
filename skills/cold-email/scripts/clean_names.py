@@ -109,6 +109,7 @@ Result = Tuple[str, str, str]  # cleaned, status, reason
 
 def fail_input(message: str) -> None:
     print(f"error: {message}", file=sys.stderr)
+    print("Next: check the input, arguments and output destination using --help, then run this again.", file=sys.stderr)
     raise SystemExit(2)
 
 
@@ -278,8 +279,7 @@ def clean_first_name(raw: str, last_name: str = "") -> Result:
         return hold("digits or symbols in the name")
 
     # Inspect the entire field before choosing a comma component.
-    if (any(key_of(t) in ROLE_WORDS for t in re.split(r"[\s,\-]+", text))
-            or any(LEGAL_SUFFIX_RE.search(part.strip()) for part in text.split(","))):
+    if any(LEGAL_SUFFIX_RE.search(part.strip()) for part in text.split(",")):
         return hold("a role or company in the name field")
     last = " ".join((last_name or "").split()).lower()
     parts = [p.strip() for p in text.split(",")]
@@ -292,6 +292,22 @@ def clean_first_name(raw: str, last_name: str = "") -> Result:
         return hold("empty after removing titles")
     if len(parts) > 2:
         return hold("more than one comma, order unclear")
+    # Exempt only an exact surname in a supported surname position. Other
+    # components, including roles after the surname, still get inspected.
+    surname_words = last.split()
+    role_parts = []
+    for part in parts:
+        part_words = part.split()
+        while len(part_words) > 1 and post_key(part_words[-1]) in POSTNOMINALS:
+            part_words.pop()
+        if last:
+            if len(parts) == 2 and " ".join(part_words).lower() == last:
+                part_words = []
+            elif len(part_words) > len(surname_words) and " ".join(part_words[-len(surname_words):]).lower() == last:
+                part_words = part_words[:-len(surname_words)]
+        role_parts.extend(re.split(r"[\s,\-]+", " ".join(part_words)))
+    if any(key_of(token) in ROLE_WORDS for token in role_parts):
+        return hold("a role or company in the name field")
     if len(parts) == 2:
         # "Last, First" unless the last_name column says the other way round.
         left_has_title = key_of(parts[0].split()[0]) in HONORIFICS
@@ -310,7 +326,7 @@ def clean_first_name(raw: str, last_name: str = "") -> Result:
     keys = [key_of(t) for t in words]
     if len(words) == 1 and (keys[0] in HONORIFICS or post_key(words[0]) in POSTNOMINALS):
         return hold("only a title, no name")
-    if any(k in ROLE_WORDS for k in keys):
+    if keys[0] in ROLE_WORDS:
         return hold("a role or company in the name field")
 
     given = words[0].strip(".,")
@@ -431,6 +447,18 @@ def clean_company(raw: str, first_name: str = "", last_name: str = "",
 
     before_suffixes = " ".join(words)
     words = strip_legal_suffixes(words)
+    # Suffix matching can consume a closing parenthesis whose opener remains
+    # in the brand text. Never approve that broken merge field.
+    depth = 0
+    for char in " ".join(words):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth < 0:
+                return hold("unbalanced parentheses after removing the legal suffix")
+    if depth:
+        return hold("unbalanced parentheses after removing the legal suffix")
     keys = [key_of(t) for t in words]
     if len(words) > 1 and keys[0] in HONORIFICS:
         return hold("looks like a person's name (title)")
