@@ -3,6 +3,7 @@
 ## Unreleased: name cleaning
 
 ### Fixed
+- Compound legal forms are removed whole ("Acme GmbH & Co. KG" becomes "Acme"); unbalanced square brackets hold like parentheses; a surname clue matches across straight and curly apostrophes.
 - "Smith & Co", "Smith & Co." and "Quill Bros." clean to "Smith & Co" and "Quill Bros"; other company values that end in a connector or punctuation hold.
 - Standalone role and department labels use the existing compound vocabulary and hold with or without a surname; confirmed surname exemptions remain.
 - Attached and spaced ampersand or plus connectors before Co stay with Co after legal suffix removal. Cleaned companies ending in a connector or punctuation hold for review, including terminal periods; a balanced closing bracket ("Acme (UK)") is kept.

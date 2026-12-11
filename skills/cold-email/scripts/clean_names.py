@@ -328,6 +328,8 @@ def _clean_first_name(raw: str, last_name: str = "",
     while len(last_words) > 1 and post_key(last_words[-1]) in POSTNOMINALS:
         last_words.pop()
     last = " ".join(last_words)
+    # Write the clue with the apostrophe the name uses, so "O'Neil" matches "O’Neil".
+    last = last.replace("’", "'").replace("'", "’") if "’" in text else last.replace("’", "'")
     parts = [p.strip() for p in text.split(",")]
     parts = [p for p in parts if p]
     # Only trailing credential components are safe to discard. An interior
@@ -478,7 +480,12 @@ def strip_legal_suffixes(words: List[str]) -> List[str]:
         if re.search(r"(?:^|\s)[^\W\d_]\.\s*$", text[:match.start()]):
             break  # The suffix is the tail of a larger spaced dotted acronym.
         prefix = text[:match.start()].rstrip(",; .(")
-        if re.sub(r"[^a-z]", "", match.group().lower()) == "co" and re.search(r"(?:^|\s)(?:&|\+|and)$", prefix, re.I):
+        connector = re.search(r"(?:^|\s)(?:&|\+|and)$", prefix, re.I)
+        if re.sub(r"[^a-z]", "", match.group().lower()) == "co" and connector:
+            before = prefix[:connector.start()].split()
+            if before and key_of(before[-1]) in LEGAL_SUFFIXES:
+                text = prefix[:connector.start()].rstrip(",; .(")  # "GmbH & Co. KG" is one legal form
+                continue
             break  # "Smith & Co" is the name, not a suffix
         text = prefix
     return text.rstrip(",;:-").split()
@@ -562,16 +569,17 @@ def clean_company(raw: str, first_name: str = "", last_name: str = "",
     words = stripped_words
     # Suffix matching can consume a closing parenthesis whose opener remains
     # in the brand text. Never approve that broken merge field.
-    depth = 0
-    for char in " ".join(words):
-        if char == "(":
-            depth += 1
-        elif char == ")":
-            depth -= 1
-            if depth < 0:
-                return hold("unbalanced parentheses after removing the legal suffix")
-    if depth:
-        return hold("unbalanced parentheses after removing the legal suffix")
+    for opener, closer in ("()", "[]"):
+        depth = 0
+        for char in " ".join(words):
+            if char == opener:
+                depth += 1
+            elif char == closer:
+                depth -= 1
+                if depth < 0:
+                    return hold("unbalanced parentheses after removing the legal suffix")
+        if depth:
+            return hold("unbalanced parentheses after removing the legal suffix")
     keys = [key_of(t) for t in words]
     if len(words) > 1 and keys[0] in HONORIFICS:
         return hold("looks like a person's name (title)")

@@ -1020,6 +1020,25 @@ class TenthReviewRegressions(unittest.TestCase):
                 self.cli_value("first_name", raw, "Smith", OK, "John")
         self.cli_value("first_name", "Smith Jr., John", "Smith", OK, "John")
 
+    def test_surname_matches_across_apostrophe_forms(self):
+        for raw, last, want in (("Jane, O\u2019Neil", "O'Neil", "Jane"), ("Jane, O'Neil", "O\u2019Neil", "Jane"),
+                                ("Jane O\u2019Neil", "O'Neil", "Jane"), ("Jane O'Neil", "O\u2019Neil", "Jane"),
+                                ("O\u2019Neil, Jane", "O'Neil", "Jane")):
+            with self.subTest(raw=raw, last=last):
+                self.cli_value("first_name", raw, last, OK, want)
+
+    def test_compound_legal_forms_are_removed_whole(self):
+        for raw in ("Acme GmbH & Co. KG", "ACME GMBH & CO. KG", "Acme GmbH & Co KG", "Acme Ltd & Co"):
+            with self.subTest(raw=raw):
+                self.cli_value("company", raw, status=OK, cleaned="Acme")
+        self.cli_value("company", "Smith & Co. KG", status=OK, cleaned="Smith & Co")
+
+    def test_unbalanced_square_brackets_hold(self):
+        for raw in ("Acme UK]", "Acme [UK LLC", "Acme ]UK[ Ltd"):
+            with self.subTest(raw=raw):
+                self.cli_value("company", raw)
+        self.cli_value("company", "Acme [UK] Ltd", status=OK, cleaned="Acme [UK]")
+
     def test_placeholders_hold_after_extraction(self):
         for raw, last in (("Unknown Smith", "Smith"), ("Smith, Unknown", ""), ("Dr. Unknown", ""),
                           ("Unknown, PhD", ""), ("Mr. N/A", "")):
