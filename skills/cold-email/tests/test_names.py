@@ -829,7 +829,7 @@ class EighthReviewRegressions(unittest.TestCase):
             with self.subTest(raw=raw, last=last):
                 self.assertEqual(first(raw, last), (want, OK, ""))
         self.assertEqual(first("Jane Ann Quill", "Quill")[1], HOLD)
-        self.assertEqual(first("Jane Other", "Quill")[1], HOLD)
+        self.assertEqual(first("Jane Other", "Quill"), ("Jane Other", OK, ""))
         self.assertEqual(first("Executive Assistant Quill", "Quill")[1], HOLD)
         for raw, surname, want in (("Dr. Matthew Jones", "Jones", "Matthew"),
                                    ("Mr. John Smith Jr.", "Smith", "John"),
@@ -869,6 +869,70 @@ class EighthReviewRegressions(unittest.TestCase):
             self.assertEqual(first(raw)[1], HOLD)
             self.assertEqual(company(raw + " FOODS")[1], HOLD)
         self.assertEqual(first("MACHINE")[1], HOLD)
+
+
+class NinthReviewRegressions(unittest.TestCase):
+    def test_compound_given_names_with_separate_surnames(self):
+        for raw, last, want in (("Mary Ann", "Smith", "Mary Ann"),
+                                ("Anna Maria", "Rossi", "Anna Maria"),
+                                ("Jose Luis", "Garcia", "Jose Luis"),
+                                ("Maria del Carmen", "Quill", "Maria del Carmen")):
+            for source in (raw, raw.upper(), raw.lower(), "Dr. " + raw + " PhD III"):
+                with self.subTest(source=source, last=last):
+                    self.assertEqual(first(source, last), (want, OK, ""))
+                    result = run(["--stdin", "--json"], stdin=json.dumps(dict(
+                        email="person@organization.example", first_name=source, last_name=last)))
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    value = json.loads(result.stdout)["results"][0]["first_name"]
+                    self.assertEqual((value["cleaned"], value["status"]), (want, OK))
+
+    def test_compound_roles_hold_with_or_without_surnames(self):
+        for raw in ("Executive Assistant", "Customer Service", "Talent Acquisition"):
+            for last in ("Jones", ""):
+                with self.subTest(raw=raw, last=last):
+                    result = run(["--stdin", "--json"], stdin=json.dumps(dict(
+                        email="person@organization.example", first_name=raw, last_name=last)))
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    value = json.loads(result.stdout)["results"][0]["first_name"]
+                    self.assertEqual((value["cleaned"], value["status"]), ("", HOLD))
+
+    def test_compound_boundaries(self):
+        for last in ("", "   "):
+            self.assertEqual(first("Mary Ann", last)[1], HOLD)
+        for raw in ("Jane Quill Ann", "de Jane Ann", "Jane Ann del", "Jane A.",
+                    "Jane Ann Marie Rose", "Jane--Ann Marie", "Jane mARIE", "Jane MACDONALD"):
+            with self.subTest(raw=raw):
+                self.assertEqual(first(raw, "Quill")[1], HOLD)
+        for particle in ("de", "del", "della", "da", "das", "do", "dos", "di", "la", "le",
+                         "van", "von", "der", "den", "bin", "ben", "ibn", "al"):
+            self.assertEqual(first("Maria " + particle + " Carmen", "Quill"),
+                             ("Maria " + particle + " Carmen", OK, ""))
+        self.assertEqual(first("MARY-ANN O'NEIL", "Smith"), ("Mary-Ann O'Neil", OK, ""))
+
+    def test_compound_limit_is_settable_and_bad_arguments_are_sanitized(self):
+        row = dict(email="person@organization.example", first_name="Jane Ann Marie Rose", last_name="Quill")
+        result = run(["--stdin", "--json", "--compound-max-words", "4"], stdin=json.dumps(row))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["results"][0]["first_name"]["cleaned"],
+                         "Jane Ann Marie Rose")
+        for argument in (CANARY, "1", "100", "-2"):
+            with self.subTest(argument=argument):
+                result = run(["--stdin", "--compound-max-words", argument], stdin=json.dumps(row))
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, "")
+                self.assertNotIn(CANARY, result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertTrue(result.stderr.splitlines()[-1].startswith("Next:"))
+
+    def test_compound_role_vocabulary(self):
+        for word in ("executive assistant customer service services support talent acquisition recruiting "
+                     "recruiter sales marketing operations finance accounts accounting billing admin "
+                     "administrator office manager director officer team department desk help info contact "
+                     "reception partnerships procurement purchasing engineering legal hr people success "
+                     "growth partner lead head coordinator specialist owner founder president chief").split():
+            for raw in ("Jane " + word, word + " Jane"):
+                with self.subTest(raw=raw):
+                    self.assertEqual(first(raw, "Quill")[1], HOLD)
 
 
 if __name__ == "__main__":

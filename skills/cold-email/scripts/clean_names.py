@@ -53,6 +53,7 @@ from typing import Dict, List, Optional, Tuple
 
 MAX_INPUT_BYTES = 20_000_000
 DEFAULT_ACRONYM_MAX = 3
+DEFAULT_COMPOUND_MAX_WORDS = 3
 OK, HOLD = "ok", "hold"
 
 HONORIFICS = {"mr", "mrs", "ms", "miss", "mx", "dr", "prof", "professor", "sir", "madam",
@@ -83,6 +84,15 @@ ROLE_WORDS = {
     "inc", "llc", "ltd", "limited", "corp", "corporation", "co", "company", "gmbh", "plc",
     "group", "holdings", "solutions", "technologies", "consulting", "services",
 }
+# Single-word vocabulary for the compound-given-name check. Existing standalone
+# name and confirmed-surname handling keeps its narrower ROLE_WORDS rules.
+COMPOUND_ROLE_WORDS = ROLE_WORDS | {
+    "executive", "assistant", "customer", "service", "talent", "acquisition",
+    "recruiting", "operations", "finance", "administrator", "department", "desk",
+    "reception", "partnerships", "procurement", "purchasing", "engineering", "legal",
+    "people", "success", "growth", "lead", "coordinator", "specialist",
+}
+COMPOUND_PARTICLES = PARTICLES | {"do", "ben"}
 FIRST_PLACEHOLDERS = {"n/a", "na", "none", "null", "unknown", "test", "tbd", "customer",
                       "friend", "there", "user", "-", "--", "?"}
 COMPANY_PLACEHOLDERS = {"n/a", "na", "none", "null", "unknown", "test", "tbd", "self",
@@ -283,7 +293,8 @@ def valid_name_letters(text: str, separators: str) -> bool:
 # First names
 # ----------------------------------------------------------------------------
 
-def clean_first_name(raw: str, last_name: str = "") -> Result:
+def clean_first_name(raw: str, last_name: str = "",
+                     compound_max_words: int = DEFAULT_COMPOUND_MAX_WORDS) -> Result:
     text = unicodedata.normalize("NFC", " ".join((raw or "").split()))
     if not text:
         return hold("empty")
@@ -362,6 +373,29 @@ def clean_first_name(raw: str, last_name: str = "") -> Result:
         return hold("starts with a name particle, so the given name is unclear")
     if not all(valid_name_letters(p, "") for p in re.split(r"['’\-]", given)):
         return hold("digits or symbols in the name")
+
+    # A separate surname makes a short field of name-shaped words a compound
+    # given name. Preserve every word and apply the existing casing checks.
+    if (last and 2 <= len(words) <= compound_max_words
+            and all(word.lower() != last for word in words)
+            and " ".join(words[1:]).lower() != last):
+        if any(key_of(part) in COMPOUND_ROLE_WORDS
+               for word in words for part in re.split(r"[-'’]", word)):
+            return hold("a role or department in the name field")
+        cleaned_words = []
+        for index, word in enumerate(words):
+            if not valid_name_letters(word, "-'’"):
+                return hold("digits or symbols in the name")
+            if word.lower() in COMPOUND_PARTICLES:
+                if index == 0 or index == len(words) - 1:
+                    return hold("name particle outside the given name")
+                cleaned_words.append(word.lower())
+                continue
+            cleaned, status, reason = clean_first_name(word)
+            if status == HOLD:
+                return hold(reason)
+            cleaned_words.append(cleaned)
+        return ok(" ".join(cleaned_words))
 
     # A surname column accounts for the complete tail, not arbitrary middle
     # words. Comma order already selects the given-name component above.
@@ -539,7 +573,7 @@ def clean_company(raw: str, first_name: str = "", last_name: str = "",
     # Known endpoints identify the contact even when middle names differ.
     # Extra words after the surname remain company extensions, not middles.
     if (given_status == OK and surname and len(bare) >= 1 + len(surname)
-            and bare[0] == key_of(given) and bare[-len(surname):] == surname):
+            and bare[0] == key_of(given.split()[0]) and bare[-len(surname):] == surname):
         return hold("looks like a person's name (the contact's own)")
 
     letters = [c for c in name if c.isalpha()]
@@ -556,7 +590,8 @@ def clean_company(raw: str, first_name: str = "", last_name: str = "",
 # Rows
 # ----------------------------------------------------------------------------
 
-def clean_rows(rows: List[Dict[str, str]], header: List[str], acronym_max: int) -> List[dict]:
+def clean_rows(rows: List[Dict[str, str]], header: List[str], acronym_max: int,
+               compound_max_words: int = DEFAULT_COMPOUND_MAX_WORDS) -> List[dict]:
     has_first = "first_name" in header
     has_company = "company" in header
     results = []
@@ -564,7 +599,7 @@ def clean_rows(rows: List[Dict[str, str]], header: List[str], acronym_max: int) 
         item: dict = {"row": i, "email": r.get("email", "")}
         if has_first:
             raw = r.get("first_name", "")
-            cleaned, status, reason = clean_first_name(raw, r.get("last_name", ""))
+            cleaned, status, reason = clean_first_name(raw, r.get("last_name", ""), compound_max_words)
             item["first_name"] = dict(original=raw, cleaned=cleaned, status=status, reason=reason)
         if has_company:
             raw = r.get("company", "")
@@ -661,12 +696,17 @@ def run_main() -> int:
     parser.add_argument("--format", default="text", choices=["text", "json"])
     parser.add_argument("--acronym-max", default=str(DEFAULT_ACRONYM_MAX), metavar="N",
                         help=f"Keep acronyms up to N Unicode letters, or 2*N ASCII consonants (default N={DEFAULT_ACRONYM_MAX})")
+    parser.add_argument("--compound-max-words", default=str(DEFAULT_COMPOUND_MAX_WORDS), metavar="N",
+                        help=f"Maximum compound given-name words with a separate surname (default {DEFAULT_COMPOUND_MAX_WORDS})")
     parser.add_argument("--write", action="store_true", help="Write <input>.names.jsonl with the cleaned values")
     args = parser.parse_args()
 
     if not re.fullmatch(r"[0-9]{1,2}", args.acronym_max) or not 1 <= int(args.acronym_max) <= 10:
         fail_input("--acronym-max must be a whole number from 1 to 10")
     acronym_max = int(args.acronym_max)
+    if not re.fullmatch(r"[0-9]{1,2}", args.compound_max_words) or int(args.compound_max_words) < 2:
+        fail_input("--compound-max-words must be a whole number from 2 to 99")
+    compound_max_words = int(args.compound_max_words)
 
     if args.input and args.stdin:
         fail_input("pass --file or --stdin, not both")
@@ -687,7 +727,7 @@ def run_main() -> int:
     if not rows:
         fail_input("list has no rows")
 
-    results = clean_rows(rows, header, acronym_max)
+    results = clean_rows(rows, header, acronym_max, compound_max_words)
     summary = summarise(results)
 
     if args.json or args.format == "json":

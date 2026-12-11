@@ -3,6 +3,7 @@
 ## Unreleased: name cleaning
 
 ### Fixed
+- Compound given names with a separate surname stay whole, with interior lowercase particles and existing casing checks. The maximum defaults to three words and is settable. Role and department words still hold compounds; names without a surname keep the prior structural checks.
 - First-name fields hold unaccounted extra words instead of approving role phrases or guessing away middle words. Confirmed surnames, comma order and recognized suffixes remain supported.
 - Trailing personal credentials hold companies at any length, before and after legal-suffix removal, while business ordinals remain supported.
 - MACHINE and MACHINERY case normally in companies while uncertain personal Mac casing still holds.
