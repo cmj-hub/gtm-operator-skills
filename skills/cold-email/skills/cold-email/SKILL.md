@@ -1,8 +1,8 @@
 ---
 name: cold-email
-description: "Write and check a signal-anchored B2B cold email: first touch under 90 words with a binary ask, follow-ups, subject lines, spam lint, deliverability, send-list cleanup, reply triage. Use when the user says: \"write a cold email\", \"nobody is replying to my emails\", \"will this hit spam\", \"is my domain ready to send\", \"score this reply\". For a give-first offer, see sales-offer. For who to contact, see prospect-list. For post-opt-in email, see email-sequence."
+description: "Write and check a signal-anchored B2B cold email: first touch under 90 words with a binary ask, follow-ups, subject lines, spam lint, deliverability, send-list cleanup and name cleaning, reply triage. Use when the user says: \"write a cold email\", \"nobody is replying to my emails\", \"will this hit spam\", \"is my domain ready to send\", \"clean the names in my list\", \"score this reply\". For a give-first offer, see sales-offer. For who to contact, see prospect-list. For post-opt-in email, see email-sequence."
 argument-hint: "[write | sequence | subject | lint | deliverability | list | reply | nurture | audit | rhythm | status | setup]"
-allowed-tools: Read Write(./gtm/**) Grep Glob WebFetch Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/score_letter.py:*) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/spam_word_lint.py:*) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/score_subject_line.py:*) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check_deliverability.py:*) Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/dig_dns.sh:*) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/score_list.py:*) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/score_reply.py:*) Bash(dig:*) Bash(host:*) Bash(nslookup:*)
+allowed-tools: Read Write(./gtm/**) Grep Glob WebFetch Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/score_letter.py:*) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/spam_word_lint.py:*) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/score_subject_line.py:*) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check_deliverability.py:*) Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/dig_dns.sh:*) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/score_list.py:*) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/clean_names.py:*) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/score_reply.py:*) Bash(dig:*) Bash(host:*) Bash(nslookup:*)
 license: MIT
 models: ""
 ---
@@ -172,7 +172,7 @@ bad input. On a pass the last line names the next step.
 | `spam_word_lint.py` | lint, self-check |
 | `score_subject_line.py` | subject, self-check |
 | `score_reply.py` | reply |
-| `score_list.py` | list |
+| `score_list.py`, `clean_names.py` | list |
 | `check_deliverability.py`, `dig_dns.sh` | deliverability |
 
 ## Works with the suite

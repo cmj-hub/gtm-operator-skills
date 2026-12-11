@@ -45,7 +45,7 @@ The build guide teaches a human. The pack teaches an agent.
 
 ## What it covers
 
-The drafting and checking side of cold email: first touch, follow-ups, subject lines, spam lint, deliverability checks, send-list cleanup and reply triage. Sending, domain warm-up and the close stay with you and your sending tools.
+The drafting and checking side of cold email: first touch, follow-ups, subject lines, spam lint, deliverability checks, send-list cleanup, name cleaning for merge fields and reply triage. Sending, domain warm-up and the close stay with you and your sending tools.
 
 ## Install
 

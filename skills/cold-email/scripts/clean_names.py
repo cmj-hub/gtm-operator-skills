@@ -1,0 +1,523 @@
+#!/usr/bin/env python3
+"""
+clean_names.py — Turn merge-field names into the name a person would say aloud.
+
+Reads a send list (CSV or JSONL, the same input contract as score_list.py) and
+cleans two columns when they exist:
+
+    first_name   "DR MATTHEW" -> "Matthew"; "Smith, John" -> "John"
+    company      "ACME HOLDINGS, LLC" -> "Acme Holdings"
+
+For each row it reports the original, the cleaned value, and `ok` or `hold`
+with a reason. A hold is a value the script could not clean with confidence:
+it is never guessed and the row is never dropped. The email column is never
+changed. last_name is read only as a clue (Last, First order; a company that
+is really the contact's own name).
+
+Deterministic rules. Zero dependencies. Python 3.8+. No network. No LLM.
+
+USAGE:
+    python3 clean_names.py --file gtm/send-list.csv
+    python3 clean_names.py --file prospects.jsonl --json
+    python3 clean_names.py --file gtm/send-list.jsonl --write   # also writes
+        send-list.names.jsonl: every input field, plus first_name_clean,
+        company_clean, name_status and name_hold_reason
+    python3 clean_names.py --stdin < gtm/send-list.jsonl
+    python3 clean_names.py --file gtm/send-list.csv --acronym-max 4
+    (--input is the old name for --file; --format json is the same as --json)
+
+Columns (header names are case-insensitive): email (required), first_name
+and/or company (at least one), last_name (optional clue).
+
+EXIT CODES:
+    0   every value cleaned (or already fine)
+    1   at least one hold; each reads
+        "- row N (field): reason → fix by hand or drop the merge field"
+    2   bad input (never echoed)
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import io
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+
+MAX_INPUT_BYTES = 20_000_000
+DEFAULT_ACRONYM_MAX = 3
+OK, HOLD = "ok", "hold"
+
+HONORIFICS = {"mr", "mrs", "ms", "miss", "mx", "dr", "prof", "professor", "sir", "madam",
+              "rev", "fr", "hon"}
+# Trailing only. "MD" is also Muhammad's short form, so it is never stripped from the front.
+POSTNOMINALS = {"jr", "sr", "ii", "iii", "iv", "phd", "md", "mba", "cpa", "esq", "dds",
+                "dvm", "rn", "pmp", "cfa", "pe", "msc", "bsc", "mph",
+                "ph.d", "m.d", "m.b.a", "c.p.a", "d.d.s"}
+PARTICLES = {"de", "del", "della", "di", "da", "van", "von", "der", "den", "la", "le", "du",
+             "dos", "das", "bin", "ibn", "al", "el", "st"}
+SMALL_WORDS = {"a", "an", "and", "at", "by", "de", "der", "for", "in", "la", "le", "of", "on",
+               "or", "the", "to", "van", "von", "y"}
+
+# A word here in a first-name field means the field holds a role or a company.
+ROLE_WORDS = {
+    "ceo", "cfo", "cto", "coo", "cmo", "cro", "vp", "svp", "evp", "president", "founder",
+    "cofounder", "owner", "partner", "director", "manager", "head", "chief", "officer",
+    "recruiter", "team", "sales", "support", "info", "admin", "office", "hello", "contact",
+    "marketing", "billing", "help", "hr", "careers", "jobs", "accounts", "accounting",
+    "inc", "llc", "ltd", "limited", "corp", "corporation", "co", "company", "gmbh", "plc",
+    "group", "holdings", "solutions", "technologies", "consulting", "services",
+}
+FIRST_PLACEHOLDERS = {"n/a", "na", "none", "null", "unknown", "test", "tbd", "customer",
+                      "friend", "there", "user", "-", "--", "?"}
+COMPANY_PLACEHOLDERS = {"n/a", "na", "none", "null", "unknown", "test", "tbd", "self",
+                        "self employed", "self-employed", "freelance", "freelancer",
+                        "independent", "stealth", "stealth startup", "confidential", "-", "--", "?"}
+
+LEGAL_SUFFIXES = {
+    "inc", "incorporated", "llc", "llp", "lp", "pllc", "ltd", "limited", "corp",
+    "corporation", "co", "gmbh", "ag", "sa", "sas", "sarl", "srl", "bv", "nv", "plc",
+    "pty", "pte", "pvt", "sdn", "bhd", "oy", "ab", "kg", "kk", "ulc",
+}
+
+NAME_CHARS = re.compile(r"^[^\W\d_]+(?:['’\-][^\W\d_]+)*$")
+DOMAIN_RE = re.compile(r"^(?:https?://)?(?:www\.)?[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:[/?#]\S*)?$",
+                       re.IGNORECASE)
+TAGLINE_RE = re.compile(r"\s*\|\s*|\s+[-–—]\s+|\s*:\s+|:$")
+VOWELS = set("aeiouyAEIOUY")
+
+NEXT_OK = "Next: score the list (/cold-email:cold-email list) or write the first touch (/cold-email:cold-email write)."
+NEXT_FIX = "Next: fix the held rows by hand, or drop the merge field for them, then run this again."
+HOLD_FIX = "fix by hand or drop the merge field"
+
+Result = Tuple[str, str, str]  # cleaned, status, reason
+
+
+def fail_input(message: str) -> None:
+    print(f"error: {message}", file=sys.stderr)
+    raise SystemExit(2)
+
+
+# ----------------------------------------------------------------------------
+# Loading (same contract as score_list.py)
+# ----------------------------------------------------------------------------
+
+def read_text(path: Path) -> str:
+    try:
+        if not path.is_file():
+            fail_input(f"cannot read {path.name}")
+        if path.stat().st_size > MAX_INPUT_BYTES:
+            fail_input(f"{path.name} is too large")
+        return path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        fail_input(f"{path.name} is not UTF-8 text")
+    except OSError:
+        fail_input(f"cannot read {path.name}")
+    return ""  # unreachable
+
+
+def read_stdin_text() -> str:
+    raw = sys.stdin.buffer.read(MAX_INPUT_BYTES + 1)
+    if len(raw) > MAX_INPUT_BYTES:
+        fail_input("input is too large")
+    if raw.startswith(b"\xef\xbb\xbf"):
+        raw = raw[3:]
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        fail_input("input is not UTF-8 text")
+    return ""  # unreachable
+
+
+def load_rows(path: Optional[Path], text: Optional[str] = None) -> Tuple[List[Dict[str, str]], List[str]]:
+    """Return (rows, header). Keys are lower-cased. With `text` (stdin), JSONL is
+    detected by a leading '{'."""
+    if text is None:
+        text = read_text(path)
+        is_jsonl = path.suffix.lower() in (".jsonl", ".ndjson")
+    else:
+        is_jsonl = text.lstrip().startswith("{")
+    if is_jsonl:
+        rows: List[Dict[str, str]] = []
+        header: List[str] = []
+        for n, line in enumerate(text.splitlines(), start=1):
+            if not line.strip():
+                continue
+            try:
+                obj = json.loads(line)
+            except json.JSONDecodeError:
+                fail_input(f"line {n}: bad JSON")
+            if not isinstance(obj, dict):
+                fail_input(f"line {n}: JSON must be an object")
+            row = {str(k).strip().lower(): "" if v is None else str(v).strip() for k, v in obj.items()}
+            for k in row:
+                if k not in header:
+                    header.append(k)
+            rows.append(row)
+        return rows, header
+
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames:
+        fail_input("CSV has no header row")
+    header = [h.strip().lower() for h in reader.fieldnames]
+    rows = []
+    for raw in reader:
+        row = {}
+        for k, v in raw.items():
+            if k is None:
+                continue  # extra cells beyond the header
+            row[k.strip().lower()] = (v or "").strip() if isinstance(v, str) else ""
+        rows.append(row)
+    return rows, header
+
+
+# ----------------------------------------------------------------------------
+# Helpers
+# ----------------------------------------------------------------------------
+
+def key_of(token: str) -> str:
+    """Lower-case a token with its periods, commas and brackets removed."""
+    return re.sub(r"[.,()]", "", token).lower()
+
+
+def hold(reason: str) -> Result:
+    return "", HOLD, reason
+
+
+def ok(value: str) -> Result:
+    return value, OK, ""
+
+
+def is_single_case(token: str) -> bool:
+    return token == token.upper() or token == token.lower()
+
+
+def post_key(token: str) -> str:
+    """Lower-case a possible post-nominal. Dots stay inside it, so J.R. is not Jr."""
+    return token.lower().strip(".,")
+
+
+def is_postnominal_part(part: str) -> bool:
+    words = part.split()
+    return bool(words) and all(post_key(t) in POSTNOMINALS for t in words)
+
+
+def title_token(token: str) -> Optional[str]:
+    """Normal case for a single-case name token; None when the casing is a guess."""
+    out = []
+    for part in token.split("-"):
+        low = part.lower()
+        if low.startswith("mac") and len(low) >= 6:
+            return None  # MacDonald or Mackenzie: the source does not say
+        pieces = []
+        for piece in low.split("'") if "'" in low else low.split("’"):
+            if piece.startswith("mc") and len(piece) > 3:
+                pieces.append("Mc" + piece[2:].capitalize())
+            else:
+                pieces.append(piece.capitalize())
+        sep = "'" if "'" in low else "’"
+        out.append(sep.join(pieces))
+    return "-".join(out)
+
+
+# ----------------------------------------------------------------------------
+# First names
+# ----------------------------------------------------------------------------
+
+def clean_first_name(raw: str, last_name: str = "") -> Result:
+    text = " ".join((raw or "").split())
+    if not text:
+        return hold("empty")
+    if text.lower() in FIRST_PLACEHOLDERS:
+        return hold("placeholder, not a name")
+    if any(not (c.isalpha() or c in " .,'’-") for c in text):
+        return hold("digits or symbols in the name")
+
+    last = " ".join((last_name or "").split()).lower()
+    parts = [p.strip() for p in text.split(",")]
+    parts = [p for p in parts if p]
+    parts = parts[:1] + [p for p in parts[1:] if not is_postnominal_part(p)]
+    if not parts:
+        return hold("empty after removing titles")
+    if len(parts) > 2:
+        return hold("more than one comma, order unclear")
+    if len(parts) == 2:
+        # "Last, First" unless the last_name column says the other way round.
+        chosen = parts[0] if last and parts[1].lower() == last else parts[1]
+    else:
+        chosen = parts[0]
+
+    words = chosen.split()
+    while len(words) > 1 and key_of(words[0]) in HONORIFICS:
+        words.pop(0)
+    while len(words) > 1 and post_key(words[-1]) in POSTNOMINALS:
+        words.pop()
+
+    keys = [key_of(t) for t in words]
+    if len(words) == 1 and (keys[0] in HONORIFICS or post_key(words[0]) in POSTNOMINALS):
+        return hold("only a title, no name")
+    if any(k in ROLE_WORDS for k in keys):
+        return hold("a role or company in the name field")
+
+    given = words[0].strip(".,")
+    letters = given.replace(".", "")
+    if "." in given or len(letters) <= 1:
+        return hold("a bare initial, not a name" if len(words) == 1 else "starts with an initial")
+    if len(words) > 1 and last and given.lower() == last:
+        return hold("first word matches the last name column, order unclear")
+    if len(words) > 1 and given.lower() in PARTICLES:
+        return hold("starts with a name particle, so the given name is unclear")
+    if not NAME_CHARS.match(given):
+        return hold("digits or symbols in the name")
+
+    if is_single_case(given):
+        if len(given) <= 2:
+            return hold("two letters in one case could be initials or a nickname")
+        fixed = title_token(given)
+        if fixed is None:
+            return hold("not sure of the casing (Mac prefix)")
+        return ok(fixed)
+    if given[0].islower():
+        return hold("not sure of the casing (odd capitals)")
+    if "-" in given:
+        given = "-".join(p[:1].upper() + p[1:] if p.islower() else p for p in given.split("-"))
+    return ok(given)
+
+
+# ----------------------------------------------------------------------------
+# Company names
+# ----------------------------------------------------------------------------
+
+def looks_like_domain(text: str) -> bool:
+    return " " not in text and bool(DOMAIN_RE.match(text))
+
+
+def person_key(first: str, last: str) -> List[str]:
+    return [t for t in (first + " " + last).lower().replace(",", " ").split() if t]
+
+
+def strip_legal_suffixes(words: List[str]) -> List[str]:
+    words = list(words)
+    while words:
+        words[-1] = words[-1].rstrip(",;")
+        if not words[-1]:
+            words.pop()
+            continue
+        k = key_of(words[-1])
+        if k == "":
+            words.pop()  # a stray "," or "." left behind
+        elif k in LEGAL_SUFFIXES:
+            if k == "co" and len(words) > 1 and words[-2].lower() in ("&", "and"):
+                break  # "Smith & Co" is the name, not a suffix
+            words.pop()
+        else:
+            break
+    if words:
+        words[-1] = words[-1].rstrip(",;:-")
+    return words
+
+
+def is_acronym(token: str, acronym_max: int) -> bool:
+    if any(c.isdigit() or c == "&" for c in token):
+        return True
+    letters = re.sub(r"[^A-Za-z]", "", token)
+    if not letters:
+        return True
+    if len(letters) <= acronym_max and letters.lower() not in SMALL_WORDS:
+        return True
+    return len(letters) <= 6 and not (set(letters) & VOWELS)
+
+
+def fix_all_caps(words: List[str], acronym_max: int) -> List[str]:
+    out = []
+    for i, tok in enumerate(words):
+        low = key_of(tok)
+        if is_acronym(tok, acronym_max) and not (low in SMALL_WORDS and i > 0):
+            out.append(tok)
+        elif low in SMALL_WORDS and i > 0:
+            out.append(tok.lower())
+        else:
+            out.append("-".join(p.capitalize() for p in tok.split("-")).replace("'S", "'s")
+                       if "-" in tok or "'" in tok else tok.capitalize())
+    return out
+
+
+def clean_company(raw: str, first_name: str = "", last_name: str = "",
+                  acronym_max: int = DEFAULT_ACRONYM_MAX) -> Result:
+    text = " ".join((raw or "").split())
+    if not text:
+        return hold("empty")
+    if looks_like_domain(text):
+        return hold("a bare domain, not a company name")
+    if text.lower() in COMPANY_PLACEHOLDERS:
+        return hold("placeholder, not a company name")
+
+    head = [s for s in TAGLINE_RE.split(text) if s.strip()]
+    if not head:
+        return hold("empty after removing the tagline")
+    words = head[0].split()
+    keys = [key_of(t) for t in words]
+    if len(words) <= 3 and len(words) > 1 and keys[0] in HONORIFICS:
+        return hold("looks like a person's name (title)")
+    if 1 < len(words) <= 4 and post_key(words[-1]) in POSTNOMINALS:
+        return hold("looks like a person's name (credential)")
+
+    words = strip_legal_suffixes(words)
+    if not words:
+        return hold("empty after removing the legal suffix")
+    name = " ".join(words)
+    if looks_like_domain(name):
+        return hold("a bare domain, not a company name")
+
+    contact = person_key(first_name, last_name)
+    if len(contact) >= 2:
+        bare = [k for k in (key_of(t) for t in name.replace(",", " ").split())
+                if k and k not in POSTNOMINALS and k not in HONORIFICS]
+        if sorted(bare) == sorted(contact):
+            return hold("looks like a person's name (the contact's own)")
+
+    letters = [c for c in name if c.isalpha()]
+    if letters and all(c.isupper() for c in letters):
+        name = " ".join(fix_all_caps(name.split(), acronym_max))
+    return ok(name)
+
+
+
+# ----------------------------------------------------------------------------
+# Rows
+# ----------------------------------------------------------------------------
+
+def clean_rows(rows: List[Dict[str, str]], header: List[str], acronym_max: int) -> List[dict]:
+    has_first = "first_name" in header
+    has_company = "company" in header
+    results = []
+    for i, r in enumerate(rows, start=1):
+        item: dict = {"row": i, "email": r.get("email", "")}
+        if has_first:
+            raw = r.get("first_name", "")
+            cleaned, status, reason = clean_first_name(raw, r.get("last_name", ""))
+            item["first_name"] = dict(original=raw, cleaned=cleaned, status=status, reason=reason)
+        if has_company:
+            raw = r.get("company", "")
+            cleaned, status, reason = clean_company(raw, r.get("first_name", ""), r.get("last_name", ""), acronym_max)
+            item["company"] = dict(original=raw, cleaned=cleaned, status=status, reason=reason)
+        results.append(item)
+    return results
+
+
+def held_fields(item: dict) -> List[Tuple[str, dict]]:
+    return [(f, item[f]) for f in ("first_name", "company") if f in item and item[f]["status"] == HOLD]
+
+
+def summarise(results: List[dict]) -> dict:
+    hold_rows = sum(1 for it in results if held_fields(it))
+    return {
+        "rows": len(results),
+        "ok_rows": len(results) - hold_rows,
+        "hold_rows": hold_rows,
+        "results": results,
+        "next": NEXT_FIX if hold_rows else NEXT_OK,
+    }
+
+
+def format_text(name: str, summary: dict) -> str:
+    results = summary["results"]
+    lines = [
+        f"# Name cleaning — {name}",
+        "",
+        f"Rows: {summary['rows']} | ok: {summary['ok_rows']} | hold: {summary['hold_rows']}",
+    ]
+    changed = []
+    for it in results:
+        for f in ("first_name", "company"):
+            v = it.get(f)
+            if v and v["status"] == OK and v["cleaned"] != v["original"]:
+                changed.append(f'- row {it["row"]} ({f}): "{v["original"]}" → "{v["cleaned"]}"')
+    if changed:
+        lines += ["", "## Cleaned"] + changed
+    held = [(it, f, v) for it in results for f, v in held_fields(it)]
+    if held:
+        lines += ["", "## Held for review"]
+        for it, f, v in held:
+            shown = f' "{v["original"]}"' if v["original"] else ""
+            lines.append(f'- row {it["row"]} ({f}{shown}): {v["reason"]} → {HOLD_FIX}')
+    lines += ["", summary["next"]]
+    return "\n".join(lines)
+
+
+def write_names(path: Path, rows: List[Dict[str, str]], results: List[dict]) -> Path:
+    out_path = Path(f"{path.with_suffix('')}.names.jsonl")
+    with out_path.open("w", encoding="utf-8") as fh:
+        for r, it in zip(rows, results):
+            held = held_fields(it)
+            row = dict(r)
+            if "first_name" in it:
+                row["first_name_clean"] = it["first_name"]["cleaned"]
+            if "company" in it:
+                row["company_clean"] = it["company"]["cleaned"]
+            row["name_status"] = HOLD if held else OK
+            row["name_hold_reason"] = "; ".join(f"{f}: {v['reason']}" for f, v in held)
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    return out_path
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="example: python3 scripts/clean_names.py --file /path/to/your-private-input.csv --json",
+    )
+    parser.add_argument("--file", dest="input", metavar="PATH", default=None, help="Send list (.csv or .jsonl)")
+    parser.add_argument("--input", dest="input", default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--stdin", action="store_true", help="Read the list (CSV or JSONL) from stdin")
+    parser.add_argument("--json", action="store_true", help="Print one JSON object")
+    parser.add_argument("--format", default="text", choices=["text", "json"])
+    parser.add_argument("--acronym-max", default=str(DEFAULT_ACRONYM_MAX), metavar="N",
+                        help=f"Keep ALL CAPS company words up to N letters as acronyms (default {DEFAULT_ACRONYM_MAX})")
+    parser.add_argument("--write", action="store_true", help="Write <input>.names.jsonl with the cleaned values")
+    args = parser.parse_args()
+
+    if not re.fullmatch(r"[0-9]{1,2}", args.acronym_max) or not 1 <= int(args.acronym_max) <= 10:
+        fail_input("--acronym-max must be a whole number from 1 to 10")
+    acronym_max = int(args.acronym_max)
+
+    if args.input and args.stdin:
+        fail_input("pass --file or --stdin, not both")
+    if args.stdin:
+        if args.write:
+            fail_input("--write needs --file (it writes next to the input)")
+        path = Path("stdin")
+        rows, header = load_rows(None, read_stdin_text())
+    elif args.input:
+        path = Path(args.input)
+        rows, header = load_rows(path)
+    else:
+        fail_input("pass --file or --stdin")
+    if "email" not in header:
+        fail_input("list needs an 'email' column")
+    if "first_name" not in header and "company" not in header:
+        fail_input("list needs a 'first_name' or 'company' column")
+    if not rows:
+        fail_input("list has no rows")
+
+    results = clean_rows(rows, header, acronym_max)
+    summary = summarise(results)
+
+    if args.json or args.format == "json":
+        print(json.dumps(summary, indent=2, ensure_ascii=False))
+    else:
+        print(format_text(path.name, summary))
+
+    if args.write:
+        out = write_names(path, rows, results)
+        print(f"\nWrote {out}", file=sys.stderr)
+
+    return 1 if summary["hold_rows"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

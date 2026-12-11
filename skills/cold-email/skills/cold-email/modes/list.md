@@ -1,6 +1,6 @@
 # List — score and clean an existing send list
 
-Scores a send list the operator already has (CSV or JSONL) across 6 axes, names the rows to remove, and says what to change. Run before any campaign: bad lists kill reply rates more than bad copy. Choosing who to contact is the prospect-list pack (`/prospect-list:who-to-contact`), not this mode.
+Scores a send list the operator already has (CSV or JSONL) across 6 axes, names the rows to remove, and says what to change. A second step cleans the `first_name` and `company` merge fields so the email reads like a person wrote it (see Clean the names). Run before any campaign: bad lists kill reply rates more than bad copy. Choosing who to contact is the prospect-list pack (`/prospect-list:who-to-contact`), not this mode.
 
 ## Contents
 
@@ -9,6 +9,7 @@ Scores a send list the operator already has (CSV or JSONL) across 6 axes, names 
 - Scoring (6 axes, 100 total)
 - Output
 - What gets flagged automatically
+- Clean the names
 - Implementation
 - References
 
@@ -144,6 +145,34 @@ Smartlead / Instantly / etc.
 - Out-of-stage rows are a warning, not an automatic removal
 - Out-of-stage rows flagged
 
+## Clean the names
+
+"Hi DR MATTHEW," and "the team at ACME HOLDINGS, LLC" read as a mail merge. After the list is scored, and before the first touch is written, run `clean_names.py` on the same file. It is a separate script from `score_list.py` because it does not score or remove rows: it fixes two columns and holds what it cannot fix.
+
+```bash
+python3 ${CLAUDE_PLUGIN_ROOT}/scripts/clean_names.py --file gtm/send-list.csv --json
+# --write adds gtm/send-list.names.jsonl: your fields plus first_name_clean, company_clean, name_status
+# --acronym-max 4 keeps ALL CAPS company words of up to 4 letters as acronyms (default 3)
+```
+
+It reads `first_name` and `company` when those columns exist, and uses `last_name` only as a clue. Every row gets the original, the cleaned value, and `ok` or `hold` with a reason. The email address is never changed.
+
+**First name** (rules, in order):
+- Strips honorifics (Dr, Mr, Mrs, Ms, Prof, ...) and post-nominals (Jr, Sr, II, III, PhD, MD, MBA, CPA, ...).
+- Takes the first given name from a full name ("Mary Ann Smith" gives "Mary") and reads "Last, First" ("Smith, John" gives "John").
+- Fixes ALL CAPS and all lower case. Mixed case is left alone ("McDonald", "DeShawn"). Mc, O', D', and hyphenated names are cased by rule.
+- Holds: a bare initial, a title with no name, a role or company ("Sales Team", "Acme Inc"), digits or symbols, a placeholder (N/A), two letters in one case (could be initials), a Mac prefix in one case (MacDonald or Mackenzie: the source does not say), a name that starts with a particle ("de la Cruz"), and an empty result.
+
+**Company name:**
+- Strips legal suffixes with their punctuation (Inc, LLC, Ltd, Limited, Corp, Corporation, Co, GmbH, AG, SA, SAS, BV, NV, Pty Ltd, PLC, and a few more). "Smith & Co" keeps its Co. "Holdings" and "Group" stay.
+- Drops a tagline after ` | `, ` - ` or `: `.
+- Fixes ALL CAPS only. Mixed case ("HubSpot") and all lower case are left as the source has them. Words of up to `--acronym-max` letters, words with no vowel (HSBC), and words with a digit or `&` (3M, AT&T) stay as acronyms. A name that is only an acronym stays.
+- Holds: a bare domain, a name that becomes empty, a placeholder, and a person's name (a title or credential on a short name, or the contact's own name).
+
+Known limits, stated plainly: in an ALL CAPS company name a short real word ("NEW YORK CO") is treated as an acronym, so read the cleaned values before sending. A person's name that carries none of those signs is not detected as one. The script does not know which spelling a company uses on its own site.
+
+Holds print as `- row N (field "original"): reason → fix by hand or drop the merge field`. Exit 1 when any row holds, 0 when none do, 2 on bad input. Fix the held rows by hand or drop the merge field for them; never send a held value. Nothing is dropped and nothing is guessed.
+
 ## Implementation
 
 Backed by `score_list.py` (Python 3.8+, stdlib only, no network).
@@ -183,4 +212,5 @@ matter for the decision.
 - `brand-config.json` — ICP, exclusion, role targets, PSP signal anchors
 - [rhythm.md](rhythm.md) — Monday's caller
 - `${CLAUDE_PLUGIN_ROOT}/scripts/score_list.py` — the scorer
+- `${CLAUDE_PLUGIN_ROOT}/scripts/clean_names.py` — the name cleaner
 - Send-volume math: warm-up rows in [deliverability.md](deliverability.md)
