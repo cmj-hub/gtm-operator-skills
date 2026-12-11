@@ -295,6 +295,15 @@ def valid_name_letters(text: str, separators: str) -> bool:
 
 def clean_first_name(raw: str, last_name: str = "",
                      compound_max_words: int = DEFAULT_COMPOUND_MAX_WORDS) -> Result:
+    result = _clean_first_name(raw, last_name, compound_max_words)
+    # Removing a title, a comma part or a surname can leave a placeholder ("Dr. Unknown").
+    if result[1] == OK and result[0].lower() in FIRST_PLACEHOLDERS:
+        return hold("placeholder, not a name")
+    return result
+
+
+def _clean_first_name(raw: str, last_name: str = "",
+                      compound_max_words: int = DEFAULT_COMPOUND_MAX_WORDS) -> Result:
     text = unicodedata.normalize("NFC", " ".join((raw or "").split()))
     if not text:
         return hold("empty")

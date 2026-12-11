@@ -997,6 +997,12 @@ class TenthReviewRegressions(unittest.TestCase):
         # a compound word that matches any surname word is unresolved
         self.cli_value("first_name", "John Smith", "Smith-Jones")
 
+    def test_placeholders_hold_after_extraction(self):
+        for raw, last in (("Unknown Smith", "Smith"), ("Smith, Unknown", ""), ("Dr. Unknown", ""),
+                          ("Unknown, PhD", ""), ("Mr. N/A", "")):
+            with self.subTest(raw=raw, last=last):
+                self.cli_value("first_name", raw, last)
+
     def test_three_given_words_need_a_particle_or_a_higher_limit(self):
         self.cli_value("first_name", "Mary Ann Smithson", "Smith")
         self.cli_value("first_name", "Maria del Carmen", "Quill", OK, "Maria del Carmen")
