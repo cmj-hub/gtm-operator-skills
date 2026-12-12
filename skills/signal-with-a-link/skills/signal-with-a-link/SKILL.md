@@ -1,7 +1,7 @@
 ---
 name: signal-with-a-link
-description: "Score a buying signal as a dated, linkable event; refuse an intent score without a URL and a date. Use when the user says: \"is this a real signal\", \"can I cite this\", \"what should I anchor my email on\". For the five-part profile, see psp. For the email, see cold-email. For who to call, see who-to-contact."
-argument-hint: "[kickoff | validate | score | event-or-url]"
+description: "Score a buying signal as a dated, linkable event; refuse an intent score without a URL and a date. Use when the user says: \"is this a real signal\", \"can I cite this\", \"what should I anchor my email on\", \"where do I find a signal\", \"how old is too old\". For the five-part profile, see psp. For the email, see cold-email. For who to call, see who-to-contact."
+argument-hint: "[kickoff | validate | score | recipe | event-or-url]"
 allowed-tools: Read Write(./gtm/**) Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/score.py:*)
 license: MIT
 models: ""
@@ -21,7 +21,8 @@ The build guide teaches a human. This pack teaches an agent.
 
 1. If `$ARGUMENTS` is `validate`, `score`, or empty with a draft at `gtm/signal.json`, run the scorer and stop.
 2. If `$ARGUMENTS` is `kickoff` or `setup`, run the kickoff checklist below.
-3. Otherwise treat `$ARGUMENTS` as a company, an event, or a URL, and work the checklist.
+3. If `$ARGUMENTS` is `recipe`, or the operator asks where to find a signal, what to capture, or how old is too old, read [references/recipes.md](references/recipes.md), pick the recipe for the signal type, and follow it. Set `type` on the draft.
+4. Otherwise treat `$ARGUMENTS` as a company, an event, or a URL, and work the checklist.
 
 The draft lives at `gtm/signal.json`. Create `gtm/` if it is missing.
 
@@ -43,10 +44,14 @@ One JSON object:
 |---|---|---|
 | `event` | yes | The observable thing they did. Not a costume label. |
 | `url` | yes | A public `http` or `https` page someone else can open. |
-| `date` | yes | ISO `YYYY-MM-DD` of the day the event was published. ≤90 days old. |
+| `date` | yes | ISO `YYYY-MM-DD` of the day the event was published. Without `type`, ≤90 days old; with `type`, within that type's default or `max_age_days`. |
 | `company` | no | Who did it. |
 | `source_type` | no | `job_post`, `funding`, `launch`, `hire`, `pricing_change`, `content`, other. |
 | `intent_score` | no | Allowed **only** when both `url` and `date` are present. |
+| `type` | no | One of `job_posting`, `funding`, `new_in_role`, `hiring_surge`, `pricing_change`, `technology`, `customer_mention`, `post`. Adds that type's required fields and its staleness default. |
+| `max_age_days` | no | With `type` only. A whole number from 1 to 365 that replaces the type's staleness default. |
+
+Without `type`, the rules above are all that apply. With `type`, the scorer also requires the fields in [references/recipes.md](references/recipes.md) and refuses a missing or stale one as `- what is wrong → what to change`.
 
 ## Signal or not
 
@@ -68,7 +73,7 @@ Refuse these before you invent a workaround:
 2. **Firmographic costume.** Series stage, headcount, "ICP fit", "high intent", title-only.
 3. **Undated claim.** "They hired recently" with no day.
 4. **Unlinkable claim.** "I saw it on LinkedIn" with no URL.
-5. **Stale link.** Date older than 90 days — find a fresher event.
+5. **Stale link.** Older than 90 days (untyped) or than the type's limit (typed). Find a fresher event.
 6. **Future date.** Use the publish day, not tomorrow.
 
 ## Kickoff (15 minutes)
@@ -112,6 +117,9 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/score.py --file ${CLAUDE_SKILL_DIR}/examples
 | `examples/signal-no-date.json` | 1 | Event + URL, no date. |
 | `examples/signal-intent-only.json` | 1 | Intent score with neither URL nor date. |
 | `examples/signal-firmographic.json` | 1 | "Series B" is state, not an event. |
+| `examples/signal-typed-new-in-role.json` | 0 | `type` is `new_in_role` and its `person`, `role` and `start_date` are present. |
+| `examples/signal-typed-hiring-surge.json` | 0 | Four dated postings inside the 14-day window. |
+| `examples/signal-typed-missing-field.json` | 1 | `new_in_role` with no `start_date`. |
 
 ## Works with the suite
 

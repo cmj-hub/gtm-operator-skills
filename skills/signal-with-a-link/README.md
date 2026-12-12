@@ -63,7 +63,9 @@ The good draft exits 0 and prints the event, URL, date, and age. The intent-only
 | --- | --- |
 | `skills/signal-with-a-link/SKILL.md` | The instrument: definition, banned list, kickoff, validate. |
 | `skills/signal-with-a-link/scripts/score.py` | Deterministic scorer. Exit 0 / 1 / 2. |
-| `skills/signal-with-a-link/examples/` | Good, with-intent, no-url, no-date, intent-only, firmographic. |
+| `skills/signal-with-a-link/references/recipes.md` | One recipe per signal type: what counts, where it appears, what to capture, how stale is too stale. |
+| `skills/signal-with-a-link/examples/` | Good, with-intent, no-url, no-date, intent-only, firmographic, and three typed drafts. |
+| `evals/` | One eval: a surge claim with no dated postings. |
 | `.claude-plugin/` | Plugin + marketplace manifests. |
 | `tests/` | `python3 -m unittest discover -s tests` |
 
@@ -72,6 +74,15 @@ The good draft exits 0 and prints the event, URL, date, and age. The intent-only
 It will not hunt LinkedIn for you. It will not buy intent data. It will not write the email or the five-part PSP.
 
 This pack drafts and scores. It will not pick this quarter's signal sources, ingest your CRM, or refresh when a job board changes its URL shape.
+
+## Where do I find each kind of signal?
+
+Run `/signal-with-a-link:signal-with-a-link recipe`, or read [the recipes](skills/signal-with-a-link/references/recipes.md). There is one per type: a job posting, a funding announcement, a person new in a role, a hiring surge, a pricing page, a technology on their own site, a named customer on their case-study page, and a post. Add `"type"` to `gtm/signal.json` and the scorer also checks that type's fields and its staleness default. The defaults are settable with `max_age_days`. They are starting points, not facts.
+
+```bash
+python3 skills/signal-with-a-link/scripts/score.py --file skills/signal-with-a-link/examples/signal-typed-missing-field.json --as-of 2026-10-08
+# exit 1 → missing start_date
+```
 
 ## What is a buying signal?
 
