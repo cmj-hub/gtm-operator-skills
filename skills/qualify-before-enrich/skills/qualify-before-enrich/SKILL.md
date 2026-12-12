@@ -1,8 +1,8 @@
 ---
 name: qualify-before-enrich
-description: "Run an ICP field check on every list row before any paid finder or enrichment credit. Refuses a paid lookup on a failing row. Use when the user says: \"clean this list before enriching\", \"credits are burning on bad-fit accounts\", \"should I enrich this row\". For building the ICP, see psp. For writing the email, see cold-email."
-argument-hint: "[list path or signal | score]"
-allowed-tools: Read Write(./gtm/**) Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/score.py:*)
+description: "Run an ICP field check on every list row before any paid finder or enrichment credit. Refuses a paid lookup on a failing row. Use when the user says: \"clean this list before enriching\", \"credits are burning on bad-fit accounts\", \"should I enrich this row\", \"tune the fit question\", \"check my yes/no question before I run it on the list\". For building the ICP, see psp. For writing the email, see cold-email."
+argument-hint: "[list path or signal | score | tune]"
+allowed-tools: Read Write(./gtm/**) Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/score.py:*) Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/score_tune.py:*)
 models: ""
 ---
 
@@ -14,7 +14,7 @@ The build guide teaches a human. This pack teaches an agent.
 
 ## Start
 
-If `$ARGUMENTS` is `score`, run the scorer on `gtm/qualify.json` and report each line. Otherwise `$ARGUMENTS` may name a list path or be empty; work the checklist below. The draft lives at `gtm/qualify.json`; create `gtm/` if missing.
+If `$ARGUMENTS` is `score`, run the scorer on `gtm/qualify.json` and report each line. If it is `tune`, or the fit call needs a judgement the ICP fields cannot make (for example "is this a deposit-taking bank, not a lender?"), read [modes/tune.md](modes/tune.md) and follow it. Otherwise `$ARGUMENTS` may name a list path or be empty; work the checklist below. The draft lives at `gtm/qualify.json`; create `gtm/` if missing.
 
 ## What you hold
 
@@ -46,6 +46,16 @@ One JSON object: an `icp` block and a `rows` array.
 1. `icp`. The pass gate: industries, employee range, titles include/exclude, geos.
 2. Each row: `company`, `title`, `industry`, `employees`, `geo`, `verdict`.
 3. `verdict` is one of `enrich`, `hold`, or `drop`. Only `enrich` may touch a paid finder.
+
+## Modes
+
+Read the mode file with the Read tool and follow it.
+
+| Mode | File |
+| --- | --- |
+| `tune`, "tune the fit question", "check my yes/no question" | [modes/tune.md](modes/tune.md) |
+
+`tune` checks a yes/no fit question on small labelled batches and scales it only after two clean rounds in a row. Its draft is `gtm/fit-tune.json`; its scorer is `scripts/score_tune.py` (exit 0 ready, 1 refused, 2 bad input). Run it before a fit question goes over a full list, then run `score` on `gtm/qualify.json` before any paid lookup.
 
 ## Verdicts
 
@@ -101,6 +111,8 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/score.py --file ${CLAUDE_SKILL_DIR}/examples
 | `examples/rows-drop.json` | 0 | Excluded title, verdict drop, finder stays dark. |
 | `examples/rows-fail-icp.json` | 1 | Wrong industry + paid lookup on a failing row. |
 | `examples/rows-missing-fields.json` | 1 | Blank industry claimed as enrich. |
+| `examples/fit-tune-ready.json` | 0 | `tune`: two clean rounds on the same question version. |
+| `examples/fit-tune-not-ready.json` | 1 | `tune`: the latest round misses a label; scale nothing. |
 
 Exit 2 means the input could not be read: missing file, not UTF-8, broken JSON, or not an object.
 
@@ -117,7 +129,7 @@ Sample ICP: 3PL / freight or warehousing, 50–500 employees, ops leadership tit
 This sits in front of list build and first touch (`/plugin marketplace add cmj-hub/gtm-operator-skills`).
 
 - **Reads:** `icp` from `brand-config.json` when present.
-- **Writes:** `gtm/qualify.json` only. Never touches `brand-config.json`.
+- **Writes:** `gtm/qualify.json` and `gtm/fit-tune.json` only. Never touches `brand-config.json`.
 - **Before this:** psp / gtm setup when there is no ICP gate.
 - **After this:** prospect-list (`/prospect-list:who-to-contact`) for the signal that earns the slot; cold-email for the first touch.
 - **Not this pack:** building the ICP definition itself, sending email, or running the paid finder.
