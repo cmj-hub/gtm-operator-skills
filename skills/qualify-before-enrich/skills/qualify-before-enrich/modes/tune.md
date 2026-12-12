@@ -1,6 +1,6 @@
 # Tune: check the fit question on 10 rows before it runs on 1,000
 
-Many fit calls cannot be made from ICP fields alone: "is this a deposit-taking bank, not a lender or a vendor?" So the operator writes a yes/no fit question and a cheap classifier answers it for every row. A question that is wrong on 2 of 10 rows is wrong on 200 of 1,000. This mode checks the question on small labelled batches first and scales it only after two clean rounds in a row.
+Many fit calls cannot be made from ICP fields alone: "is this a deposit-taking bank, not a lender or a vendor?" So the operator writes a yes/no fit question and a cheap classifier answers it for every row. If a question kept missing 2 rows in 10 at that rate, a 1,000-row list would carry about 200 wrong calls; a small labelled batch shows the problem, not the exact rate. This mode checks the question on small labelled batches first and scales it only after two clean rounds in a row.
 
 Any cheap yes/no classifier works. The scorer does not call one and does not care which one answered. It only checks that the answers agree with the operator's labels.
 

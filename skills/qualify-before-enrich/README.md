@@ -88,7 +88,7 @@ The good draft exits 0 and prints which rows may take a finder. The fail-icp dra
 
 ## Tune a fit question before it scales
 
-Some fit calls cannot be made from fields: "is this a deposit-taking bank, not a lender or a vendor?" You write a yes/no question and a cheap classifier answers it for every row. A question wrong on 2 of 10 rows is wrong on 200 of 1,000, so check it first. In `tune` mode, ask one yes/no question about one company and set `question.one_condition` to `true` after checking it asks one thing. `Check:` lines prompt you to re-read; they never refuse or change the exit code. JSON results include a `warnings` list. Label agreement across rounds is the real test:
+Some fit calls cannot be made from fields: "is this a deposit-taking bank, not a lender or a vendor?" You write a yes/no question and a cheap classifier answers it for every row. If it kept missing 2 rows in 10, a 1,000-row list would carry about 200 wrong calls, so check it first on small labelled batches. In `tune` mode, ask one yes/no question about one company and set `question.one_condition` to `true` after checking it asks one thing. `Check:` lines prompt you to re-read; they never refuse or change the exit code. JSON results include a `warnings` list. Label agreement across rounds is the real test:
 
 1. Run the question on 10 fresh rows (a mix of likely yes, likely no and borderline).
 2. You label the same 10, one batch at a time.

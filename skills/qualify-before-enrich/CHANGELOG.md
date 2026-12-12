@@ -3,6 +3,7 @@
 ## Unreleased: tune mode
 
 ### Fixed
+- The 2-in-10 example in `tune.md` and the README reads as an illustration of scale, not an estimate of a list's error rate.
 - Replace the compound-question refusal and its grammar exceptions with required boolean `question.one_condition`, confirmed by the operator. Missing or false refuses; other types exit 2 without echo.
 - Warn on conjunctions, commas outside numbers and possible relative clauses. Warnings appear as `Check:` lines before the final `Next:` or in the JSON `warnings` list, and never change the verdict or exit code. Ignore trailing "or not".
 - Keep the simple refusal for text after a question mark.
