@@ -4,8 +4,8 @@
 
 ### Added
 - `fleet` mode and `scripts/score_fleet.py`: one verdict per sending domain each week (keep, fix, cancel, promote, buy) from age, sends, replies, bounces, auth, blocklist and placement. Sample floors come before any cancel, fixable auth is never cancelled, bounces are classified (list vs sender) before the domain is blamed, and a cancel that would leave the fleet short becomes HOLD_CANCEL. `proposed_cancel` refuses any cancel the numbers do not support. Plans only.
-- `test` mode and `scripts/score_experiment.py`: an experiment card (one change, sending setup fixed, positive replies per sent, a floor of 200+ sends per arm) and a readout check (no call before the floor, no winner on under 10 positives or p of 0.05 or more, no claim outside the test type).
-- `rhythm` runs `fleet` on Monday and writes Friday's one lever as a `test` card. Examples `fleet.json`, `fleet-healthy.json`, `experiment.json`, `experiment-early.json`; tests `test_fleet.py`, `test_experiment.py`; evals `fleet-keep-cancel`, `ab-test-readout`.
+- `test` mode and `scripts/score_experiment.py`: an experiment card (one change, sending setup fixed, positive replies or meetings per sent, never opens) whose floor comes from the baseline rate and the lift (default +50% relative; 2% to 3% needs 3,823 sends per arm, and never under 200). The readout is a Beta(1,1) beta-binomial: variant wins at P 0.95 or more, baseline wins at P 0.05 or less, otherwise no call yet. A winner still needs 10 successes, both arms at the floor, and a claim the test type can show.
+- `rhythm` runs `fleet` on Monday and writes Friday's one lever as a `test` card. Examples `fleet.json`, `fleet-healthy.json`, `experiment.json`, `experiment-early.json`, `experiment-nocall.json`; tests `test_fleet.py`, `test_experiment.py`; evals `fleet-keep-cancel`, `ab-test-readout`, `experiment-no-call`.
 
 ## Unreleased — public sample withdrawal
 
