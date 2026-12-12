@@ -44,7 +44,7 @@ One JSON object:
 |---|---|---|
 | `event` | yes | The observable thing they did. Not a costume label. |
 | `url` | yes | A public `http` or `https` page someone else can open. |
-| `date` | yes | ISO `YYYY-MM-DD` of the day the event was published. ≤90 days old. |
+| `date` | yes | ISO `YYYY-MM-DD` of the day the event was published. Without `type`, ≤90 days old; with `type`, within that type's default or `max_age_days`. |
 | `company` | no | Who did it. |
 | `source_type` | no | `job_post`, `funding`, `launch`, `hire`, `pricing_change`, `content`, other. |
 | `intent_score` | no | Allowed **only** when both `url` and `date` are present. |
@@ -73,7 +73,7 @@ Refuse these before you invent a workaround:
 2. **Firmographic costume.** Series stage, headcount, "ICP fit", "high intent", title-only.
 3. **Undated claim.** "They hired recently" with no day.
 4. **Unlinkable claim.** "I saw it on LinkedIn" with no URL.
-5. **Stale link.** Date older than 90 days — find a fresher event.
+5. **Stale link.** Older than 90 days (untyped) or than the type's limit (typed). Find a fresher event.
 6. **Future date.** Use the publish day, not tomorrow.
 
 ## Kickoff (15 minutes)

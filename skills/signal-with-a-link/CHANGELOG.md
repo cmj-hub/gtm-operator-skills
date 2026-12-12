@@ -3,6 +3,7 @@
 ## Unreleased: signal recipes
 
 ### Fixed
+- SKILL.md says the 90-day date limit applies to untyped signals; typed signals use their type default or `max_age_days`.
 - Hiring-surge postings require a valid hostname before counting; untyped base URL checks retain their prior behavior.
 - Bracketed hosts are validated explicitly on older supported interpreters.
 - Excessively nested JSON produces a sanitized bad-input error instead of a traceback.
