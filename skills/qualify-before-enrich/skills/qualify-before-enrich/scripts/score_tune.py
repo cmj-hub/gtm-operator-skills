@@ -80,7 +80,7 @@ BINARY_ASK = re.compile(r"^(?:tell|let|identify|state|answer)\s+(?:me\s+|us\s+)?
 DESCRIBE_REQUEST = re.compile(
     r"^(?:\w+)\s+(?:you|we|i|someone|somebody|anyone|anybody|people|"
     r"the\s+(?:operator|reader|user|team|analyst))\s+(?:please\s+)?(?:\w+\s+)?"
-    r"(?:describe|explain|list|summari[sz]e|tell|outline)\b(?!\s+(?:me\s+|us\s+)?(?:whether|if)\b)", re.I)
+    r"(?:describe|explain|list|summari[sz]e|tell|outline)\b", re.I)
 TERMINAL_OR_NOT = re.compile(r"\s+or\s+not\s*([?.!]?)$", re.I)
 HOSTNAME = re.compile(
     r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
@@ -286,6 +286,18 @@ def question_clause(text: str) -> tuple:
             return "open", " ".join(words)
     return "undecided", text
 
+def asks_yes_or_no(text: str) -> bool:
+    """A request that still asks for a yes or no: "whether", "yes or no", "tell ... if", or a
+    yes/no question after a colon or comma ("Can you tell me: does this company ...?")."""
+    text = text.replace("’", "'")
+    if BINARY_MARKER.search(text) or re.search(r"\btell\b.*\bif\b", text, re.I):
+        return True
+    segments = [re.findall(r"[A-Za-z']+", part.lower()) for part in re.split(r"[,:;]", text)]
+    # Only clauses after the request itself count ("Based on its website, can you describe ..." has none).
+    starts = [i for i, words in enumerate(segments) if words and words[0] in OPENERS | CONTRACTIONS]
+    return len(starts) > 1
+
+
 def question_problems(q: dict) -> List[str]:
     out = []
     if not q["text"]:
@@ -293,7 +305,7 @@ def question_problems(q: dict) -> List[str]:
     shape, clause = question_clause(q["text"].replace("’", "'"))
     if shape == "open":
         out.append("not a yes or no question: it asks what, which or how, or asks for a description")
-    elif shape == "yes/no" and DESCRIBE_REQUEST.search(clause):
+    elif shape == "yes/no" and DESCRIBE_REQUEST.search(clause) and not asks_yes_or_no(q["text"]):
         out.append("not a yes or no question about the company: it asks someone to describe it")
     if re.search(r"\?\s*\S", q["text"]):
         out.append("text follows the question mark")
