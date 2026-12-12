@@ -5,7 +5,9 @@
     "copy"
   ],
   "metric": "positive_reply_rate",
-  "min_sent_per_arm": 300,
+  "baseline_rate": 0.02,
+  "lift": 0.5,
+  "min_sent_per_arm": 3823,
   "arms": {
     "baseline": "pain-first opener",
     "variant": "job-post quote opener"

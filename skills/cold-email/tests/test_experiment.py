@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """score_experiment.py: one variable per test, sending setup held fixed,
-positive replies per sent as the metric, a sample floor per arm, and a
-readout that claims no more than the counts and the test type allow."""
+positive replies or meetings per sent, a power floor per arm, and a
+beta-binomial readout that can say no call yet."""
 
 import json
 import subprocess
@@ -19,7 +19,8 @@ exp = module("score_experiment.py")
 
 def card(**changes):
     data = dict(hypothesis="Naming the job post in line one lifts positive replies",
-                type="copy", changes=["copy"], metric="positive_reply_rate", min_sent_per_arm=300)
+                type="copy", changes=["copy"], metric="positive_reply_rate",
+                baseline_rate=0.02, lift=0.5, min_sent_per_arm=3823)
     data.update(changes)
     return data
 
@@ -33,8 +34,10 @@ def run(args, stdin=None):
                           input=stdin, capture_output=True, text=True, timeout=10)
 
 
-SIGNIFICANT = dict(baseline={"sent": 800, "positive_replies": 8}, variant={"sent": 800, "positive_replies": 26})
-NOT_SIGNIFICANT = dict(baseline={"sent": 600, "positive_replies": 6}, variant={"sent": 580, "positive_replies": 11})
+WINNER = dict(baseline={"sent": 4000, "positive_replies": 80}, variant={"sent": 4000, "positive_replies": 200})
+BASELINE_WINS = dict(baseline={"sent": 4000, "positive_replies": 200}, variant={"sent": 4000, "positive_replies": 80})
+NO_CALL = dict(baseline={"sent": 4000, "positive_replies": 80}, variant={"sent": 4000, "positive_replies": 100})
+WORKED = dict(baseline={"sent": 500, "positive_replies": 10}, variant={"sent": 500, "positive_replies": 18})
 
 
 class Card(unittest.TestCase):
@@ -69,10 +72,47 @@ class Card(unittest.TestCase):
     def test_floor_too_low(self):
         self.assertTrue(any(r.startswith("sample floor too low") for r in reasons(card(min_sent_per_arm=50))))
 
-    def test_default_floor(self):
+    def test_two_percent_to_three_percent_needs_3823(self):
+        self.assertEqual(exp.required_per_arm(0.02, 0.03), 3823)
+        self.assertEqual(exp.required_per_arm(0.02, 0.024), 21109)
+        self.assertEqual(exp.required_per_arm(0.005, 0.01), 4671)
+        self.assertEqual(exp.required_per_arm(0.003, 0.006), 7811)
+        rs = reasons(card(min_sent_per_arm=3822))
+        self.assertTrue(any("3823" in r for r in rs))
+        self.assertTrue(exp.check(card())["ok"])
+
+    def test_absolute_floor_still_binds(self):
+        rs = reasons(card(baseline_rate=0.4, min_sent_per_arm=100))
+        self.assertTrue(any(r.startswith("sample floor too low") and "200" in r for r in rs))
+
+    def test_default_floor_comes_from_the_baseline(self):
         data = card()
         del data["min_sent_per_arm"]
-        self.assertEqual(exp.check(data)["min_sent_per_arm"], exp.DEFAULT_FLOOR)
+        result = exp.check(data)
+        self.assertEqual(result["required_per_arm"], 3823)
+        self.assertEqual(result["min_sent_per_arm"], 3823)
+
+    def test_missing_baseline_rate(self):
+        data = card()
+        del data["baseline_rate"]
+        self.assertTrue(any(r.startswith("missing baseline rate") for r in reasons(data)))
+
+    def test_meetings_per_sent_are_allowed(self):
+        data = card(metric="meetings_per_sent", baseline_rate=0.003, lift=1.0)
+        del data["min_sent_per_arm"]
+        result = exp.check(data)
+        self.assertTrue(result["ok"], result["reasons"])
+        self.assertEqual(result["required_per_arm"], 7811)
+        self.assertEqual(result["min_sent_per_arm"], 7811)
+
+    def test_meetings_readout_uses_the_meetings_field(self):
+        data = card(metric="meetings_per_sent", baseline_rate=0.003, lift=1.0, min_sent_per_arm=7811,
+                    baseline={"sent": 7811, "meetings": 20},
+                    variant={"sent": 7811, "meetings": 28})
+        result = exp.check(data)
+        self.assertTrue(result["ok"], result["reasons"])
+        self.assertEqual(result["count_key"], "meetings")
+        self.assertIn(result["suggested_call"], ("no call yet", "variant wins", "baseline wins"))
 
 
 class Readout(unittest.TestCase):
@@ -87,45 +127,85 @@ class Readout(unittest.TestCase):
                           variant={"sent": 118, "positive_replies": 6}, conclusion="variant wins"))
         self.assertTrue(any(r.startswith("concluded early") for r in rs))
 
-    def test_significant_winner_passes(self):
-        result = exp.check(card(conclusion="variant wins", **SIGNIFICANT))
+    def test_posterior_winner_passes(self):
+        result = exp.check(card(conclusion="variant wins", about=["copy"], **WINNER))
         self.assertTrue(result["ok"], result["reasons"])
-        self.assertLess(result["readout"]["p_value"], 0.05)
+        self.assertGreaterEqual(result["readout"]["p_lift"], 0.95)
+        self.assertEqual(result["readout"]["call"], "variant wins")
 
-    def test_winner_without_significance_refused(self):
-        rs = reasons(card(conclusion="variant wins", **NOT_SIGNIFICANT))
-        self.assertTrue(any(r.startswith("not significant") for r in rs))
-
-    def test_no_difference_is_an_allowed_call(self):
-        result = exp.check(card(conclusion="no difference", **NOT_SIGNIFICANT))
+    def test_baseline_wins_when_probability_is_at_most_five_percent(self):
+        result = exp.check(card(conclusion="baseline wins", about=["copy"], **BASELINE_WINS))
         self.assertTrue(result["ok"], result["reasons"])
+        self.assertLessEqual(result["readout"]["p_lift"], 0.05)
 
-    def test_no_difference_refused_when_the_gap_is_real(self):
-        rs = reasons(card(conclusion="no difference", **SIGNIFICANT))
-        self.assertTrue(any(r.startswith("call contradicts the counts") for r in rs))
+    def test_worked_example_ten_vs_eighteen_is_no_call_yet(self):
+        self.assertEqual(exp.decide(500, 10, 500, 18, 0.5), "no call yet")
+        p = exp.probability(500, 10, 500, 18, 1.5)
+        self.assertGreater(p, 0.05)
+        self.assertLess(p, 0.95)
+        self.assertEqual(exp.probability(500, 10, 500, 18, 1.5), p)
+        looked = exp.check(card(min_sent_per_arm=500, conclusion="variant wins", **WORKED))
+        self.assertEqual(looked["readout"]["call"], "no call yet")
+        self.assertTrue(any(r.startswith("no call yet") for r in looked["reasons"]))
+        self.assertTrue(any("3823" in r for r in looked["reasons"]))
+
+    def test_inconclusive_at_a_powered_floor_exits_clean(self):
+        result = exp.check(card(conclusion="no call yet", **NO_CALL))
+        self.assertTrue(result["ok"], result["reasons"])
+        self.assertEqual(result["suggested_call"], "no call yet")
+        self.assertEqual(result["readout"]["call"], "no call yet")
+        alias = exp.check(card(conclusion="inconclusive", **NO_CALL))
+        self.assertTrue(alias["ok"], alias["reasons"])
+
+    def test_winner_claim_on_a_close_read_is_refused(self):
+        rs = reasons(card(conclusion="variant wins", **NO_CALL))
+        self.assertTrue(any(r.startswith("no call yet") for r in rs))
 
     def test_wrong_direction_refused(self):
-        rs = reasons(card(conclusion="baseline wins", **SIGNIFICANT))
+        rs = reasons(card(conclusion="baseline wins", **WINNER))
         self.assertTrue(any(r.startswith("call contradicts the counts") for r in rs))
 
+    def test_quiet_call_refused_when_the_counts_pick_a_winner(self):
+        rs = reasons(card(conclusion="no call yet", **WINNER))
+        self.assertTrue(any(r.startswith("call contradicts the counts") for r in rs))
+
+    def test_too_few_meetings_to_call(self):
+        data = card(metric="meetings_per_sent", baseline_rate=0.003, lift=1.0, min_sent_per_arm=7811,
+                    conclusion="variant wins",
+                    baseline={"sent": 7811, "meetings": 0},
+                    variant={"sent": 7811, "meetings": 7})
+        self.assertTrue(any(r.startswith("too few meetings") for r in reasons(data)))
+
     def test_too_few_positives_to_call(self):
-        rs = reasons(card(conclusion="variant wins", min_sent_per_arm=300,
-                          baseline={"sent": 2000, "positive_replies": 0},
-                          variant={"sent": 2000, "positive_replies": 7}))
+        rs = reasons(card(conclusion="variant wins",
+                          baseline={"sent": 4000, "positive_replies": 0},
+                          variant={"sent": 4000, "positive_replies": 7}))
         self.assertTrue(any(r.startswith("too few positive replies") for r in rs))
 
     def test_claim_outside_the_test_type(self):
         rs = reasons(card(type="list", changes=["list"], conclusion="variant wins",
-                          about=["copy"], **SIGNIFICANT))
+                          about=["copy"], **WINNER))
         self.assertTrue(any(r.startswith("claim outside the test") for r in rs))
 
     def test_combined_cannot_name_the_winning_change(self):
         rs = reasons(card(type="combined", changes=["copy", "list"], conclusion="variant wins",
-                          about=["copy"], **SIGNIFICANT))
+                          about=["copy"], **WINNER))
         self.assertTrue(any(r.startswith("claim outside the test") for r in rs))
+
+    def test_no_call_does_not_claim_a_finding(self):
+        result = exp.check(card(type="list", changes=["list"], conclusion="no call yet",
+                                about=["copy"], **NO_CALL))
+        self.assertTrue(result["ok"], result["reasons"])
 
 
 class Cli(unittest.TestCase):
+    def test_worked_example_file_says_no_call_yet(self):
+        result = run(["--file", str(EXAMPLES / "experiment-nocall.json")])
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("no call yet", result.stdout)
+        self.assertIn("3823", result.stdout)
+        self.assertTrue(result.stdout.strip().splitlines()[-1].startswith("Next: "))
+
     def test_card_example_passes(self):
         result = run(["--file", str(EXAMPLES / "experiment.json")])
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -164,16 +244,18 @@ class ReviewFixes(unittest.TestCase):
         rs = reasons(card(conclusion="variant wins", about=["offer"]))
         self.assertTrue(any(r.startswith("concluded early") for r in rs))
 
-    def test_scope_applies_to_no_difference(self):
-        rs = reasons(card(type="list", changes=["list"], conclusion="no difference",
-                          about=["copy"], **NOT_SIGNIFICANT))
+    def test_a_winner_still_cannot_claim_another_variable(self):
+        rs = reasons(card(type="list", changes=["list"], conclusion="variant wins",
+                          about=["copy"], **WINNER))
         self.assertTrue(any(r.startswith("claim outside the test") for r in rs))
 
-    def test_uneven_arms_cannot_call_a_winner(self):
+    def test_direction_follows_the_counts(self):
         sparse = dict(baseline={"sent": 200, "positive_replies": 1},
                       variant={"sent": 20000, "positive_replies": 9})
-        rs = reasons(card(conclusion="baseline wins", min_sent_per_arm=200, **sparse))
-        self.assertTrue(any(r.startswith("arms too uneven") for r in rs))
+        data = card(baseline_rate=0.4, min_sent_per_arm=200, **sparse)
+        self.assertEqual(exp.check(data)["suggested_call"], "baseline wins")
+        rs = reasons(card(conclusion="variant wins", baseline_rate=0.4, min_sent_per_arm=200, **sparse))
+        self.assertTrue(any(r.startswith("call contradicts the counts") for r in rs))
 
     def test_huge_integer_exits_2(self):
         result = run(["--stdin"], stdin='{"min_sent_per_arm": 1' + "0" * 5000 + '}')
@@ -184,21 +266,28 @@ class ReviewFixes(unittest.TestCase):
 class ReviewRound2(unittest.TestCase):
     """Codex reviews C and D on PR #45."""
 
-    def test_thin_data_is_inconclusive_not_no_difference(self):
-        empty = dict(baseline={"sent": 300, "positive_replies": 0}, variant={"sent": 300, "positive_replies": 0})
-        self.assertEqual(exp.check(card(**empty))["suggested_call"], "inconclusive")
-        rs = reasons(card(conclusion="no difference", **empty))
-        self.assertTrue(any(r.startswith("too little data") for r in rs))
-        self.assertEqual(reasons(card(conclusion="inconclusive", **empty)), [])
+    def test_thin_data_is_no_call_yet(self):
+        empty = dict(baseline={"sent": 4000, "positive_replies": 0}, variant={"sent": 4000, "positive_replies": 0})
+        self.assertEqual(exp.check(card(**empty))["suggested_call"], "no call yet")
+        rs = reasons(card(conclusion="variant wins", **empty))
+        self.assertTrue(any(r.startswith("too few positive replies") for r in rs))
+        self.assertEqual(reasons(card(conclusion="no call yet", **empty)), [])
 
-    def test_enough_data_still_supports_no_difference(self):
-        self.assertEqual(exp.check(card(**NOT_SIGNIFICANT))["suggested_call"], "no difference")
+    def test_a_close_powered_read_is_no_call_yet(self):
+        self.assertEqual(exp.check(card(**NO_CALL))["suggested_call"], "no call yet")
 
-    def test_sparse_non_replies_block_a_winner(self):
+    def test_a_rate_already_near_one_cannot_clear_a_fifty_percent_lift(self):
         near_all = dict(baseline={"sent": 300, "positive_replies": 296},
                         variant={"sent": 300, "positive_replies": 300})
-        rs = reasons(card(conclusion="variant wins", **near_all))
-        self.assertTrue(any(r.startswith("arms too uneven") for r in rs))
+        result = exp.check(card(baseline_rate=0.2, min_sent_per_arm=300, **near_all))
+        self.assertEqual(result["suggested_call"], "no call yet")
+        rs = reasons(card(conclusion="variant wins", baseline_rate=0.2, min_sent_per_arm=300, **near_all))
+        self.assertTrue(any(r.startswith("no call yet") for r in rs))
+
+    def test_no_difference_is_rejected_input(self):
+        result = run(["--stdin"], stdin='{"conclusion": "no difference"}')
+        self.assertEqual(result.returncode, 2)
+        self.assertNotIn("Traceback", result.stderr)
 
     def test_big_and_non_finite_numbers_exit_2(self):
         big = "1" + "0" * 400

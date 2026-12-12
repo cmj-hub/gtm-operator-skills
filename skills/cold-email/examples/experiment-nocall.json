@@ -1,0 +1,13 @@
+{
+  "hypothesis": "Angle B lifts positive replies over angle A by enough to adopt.",
+  "type": "copy",
+  "changes": ["copy"],
+  "metric": "positive_reply_rate",
+  "baseline_rate": 0.02,
+  "lift": 0.5,
+  "min_sent_per_arm": 500,
+  "baseline": {"name": "angle A", "sent": 500, "positive_replies": 10},
+  "variant": {"name": "angle B", "sent": 500, "positive_replies": 18},
+  "conclusion": "no call yet",
+  "about": ["copy"]
+}

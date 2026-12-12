@@ -11,26 +11,32 @@ The card (before sending) is refused when:
   4. the sending setup (infrastructure, timing) changes between arms
   5. a list, copy or offer test changes more than one thing, or a thing
      other than its type
-  6. the metric is not positive replies per sent (opens and raw replies
-     do not count)
-  7. the sample floor is under 200 sends per arm (default 300)
+  6. the metric is not positive replies per sent or meetings per sent
+     (opens do not count)
+  7. there is no baseline rate to size the test
+  8. min_sent_per_arm is under the power floor for that rate and lift
+     (default lift +50% relative), or under the absolute floor of 200.
+     The power floor is n ≈ 7.85·(p1(1−p1)+p2(1−p2))/(p2−p1)², rounded up.
+     At 2% to 3% that is 3,823 sends per arm.
 
 A combined test passes, labelled: its result is a hypothesis for the
 next single-variable test, not a conclusion.
 
-The readout (both arms' sent and positive_replies) is refused when:
+The readout (both arms' sent and positive_replies, or meetings) is
+refused when:
 
-  8. it makes a call before both arms reach the floor, or with no counts
-  9. it calls a winner on fewer than 10 positive replies in all
- 10. it calls a winner when a two-sided two-proportion z-test gives
-     p of 0.05 or more, or when the arms are so uneven that the smaller
-     arm expects under 5 positives at the pooled rate (the z-test does
-     not hold there)
- 11. the call runs against the counts (the other arm is ahead, or "no
-     difference" on a significant gap)
- 12. the call (a winner or "no difference") claims something the test
-     type cannot show (`about`): a list test says nothing about copy, and
-     a combined test cannot say which change won or that none did
+  9. it makes a call before both arms reach the floor, or with no counts
+ 10. it calls a winner on fewer than 10 successes in all
+ 11. it calls a winner the beta-binomial read does not support. Each arm
+     is Beta(1+successes, 1+sent−successes). The probability is
+     P(p_variant ≥ (1+lift)·p_baseline), computed with fixed quadrature.
+     Variant wins at 0.95 or more. Baseline wins at 0.05 or less, and
+     only when the baseline rate is ahead. Anything else is "no call yet"
+     and is a pass.
+ 12. the call runs against the counts
+ 13. a winner claims something the test type cannot show (`about`): a
+     list test says nothing about copy, and a combined test cannot say
+     which change won
 
 USAGE:
     python3 score_experiment.py --file gtm/experiment.json [--json]
@@ -38,11 +44,12 @@ USAGE:
 
 Input JSON (see examples/experiment.json):
     {"hypothesis": "...", "type": "copy", "changes": ["copy"],
-     "metric": "positive_reply_rate", "min_sent_per_arm": 300,
-     "baseline": {"name": "...", "sent": 640, "positive_replies": 7},
-     "variant":  {"name": "...", "sent": 655, "positive_replies": 19},
-     "conclusion": "variant wins", "about": ["copy"]}
-    conclusion is "variant wins", "baseline wins" or "no difference".
+     "metric": "positive_reply_rate", "baseline_rate": 0.02, "lift": 0.5,
+     "min_sent_per_arm": 3823,
+     "baseline": {"name": "...", "sent": 4000, "positive_replies": 80},
+     "variant":  {"name": "...", "sent": 4000, "positive_replies": 160},
+     "conclusion": "no call yet", "about": ["copy"]}
+    conclusion is "variant wins", "baseline wins", "no call yet" or "inconclusive".
 
 EXIT CODES:
     0   ok (card ready, test running, or a readout the counts support)
@@ -63,40 +70,51 @@ from typing import List, Optional
 
 
 MAX_INPUT_BYTES = 2_000_000
-DEFAULT_FLOOR = 300
+# (z_0.025 + z_0.20)^2 ≈ 7.85. Equal-arm, two-sided 0.05, 80% power.
+SAMPLE_FACTOR = 7.85
 HARD_MIN_FLOOR = 200
+DEFAULT_LIFT = 0.5  # +50% relative: detect p2 = 1.5 * p1
+ADOPT_AT = 0.95
+DROP_AT = 0.05
 MIN_POSITIVES = 10
-MIN_EXPECTED = 5  # expected positives and non-replies in the smaller arm for the z-test to hold
-ALPHA = 0.05
+MAX_LIFT = 20.0
 
 TYPES = {"list", "copy", "offer", "combined"}
 CONTENT = {"list", "copy", "offer"}
 SETUP = {"infrastructure", "timing"}
-METRICS = {"positive_reply_rate", "positive_replies_per_sent"}
-CALLS = {"variant wins", "baseline wins", "no difference", "inconclusive"}
+REPLY_METRICS = {"positive_reply_rate", "positive_replies_per_sent"}
+MEETING_METRICS = {"meeting_rate", "meetings_per_sent"}
+METRICS = REPLY_METRICS | MEETING_METRICS
+WINNERS = {"variant wins", "baseline wins"}
+QUIET = {"no call yet", "inconclusive"}
+CALLS = WINNERS | QUIET
 MAX_COUNT = 10 ** 12  # larger numbers are not real send counts
 
 NEXT_FIX = "Next: fix the lines above and run this again."
+NO_CALL = "no call yet"
 
 FIXES = [
-    ("missing hypothesis", "write one sentence: what change should move positive replies, and why"),
+    ("missing hypothesis", "write one sentence: what change should move positive replies or meetings, and why"),
     ("missing type", "set type to list, copy, offer or combined"),
     ("nothing changes", "name the one thing that differs between the arms in changes"),
     ("sending setup changes", "send both arms from the same domains on the same schedule"),
     ("more than one variable", "keep one change; test the other next week"),
     ("changes do not match type", "make changes the same as type (a combined test needs two or more)"),
-    ("missing metric", "set metric to positive_reply_rate"),
-    ("wrong metric", "judge on positive replies per sent; opens and raw replies mislead"),
-    ("sample floor too low", f"set min_sent_per_arm to {HARD_MIN_FLOOR} or more"),
-    ("readout needs both arms", "add sent and positive_replies for baseline and variant"),
+    ("missing metric", "set metric to positive_reply_rate or meetings_per_sent"),
+    ("wrong metric", "judge on positive replies per sent or meetings per sent; opens do not count"),
+    ("missing baseline rate", "set baseline_rate to the rate you expect before sending, as a proportion such as 0.02"),
+    ("lift not detectable", "lower lift so the target rate stays under 100%"),
+    ("sample floor too low", "set min_sent_per_arm to the number in that line, chosen before the first send"),
+    ("readout needs both arms", "add sent and positive_replies, or sent and meetings, for baseline and variant"),
     ("concluded early", "clear conclusion and keep both arms running to the floor"),
-    ("too few positive replies", "call it inconclusive; for a firmer answer, plan a new test with a larger floor set before it starts"),
-    ("not significant", "call it no difference; never raise the floor after looking, plan a new test instead"),
-    ("arms too uneven", "call it inconclusive; plan a new test with balanced arms sized before it starts"),
-    ("too little data", "call it inconclusive; plan a new test with a larger floor set before it starts"),
+    ("too few positive replies", "call it no call yet; for a firmer answer, plan a new test with a floor set before it starts"),
+    ("too few meetings", "call it no call yet; for a firmer answer, plan a new test with a floor set before it starts"),
+    ("no call yet", "call it no call yet; variant wins needs P of 0.95 or more, baseline wins needs P of 0.05 or less"),
     ("call contradicts the counts", "make the call the counts support"),
     ("claim outside the test", "claim only what this test varied; test the rest on its own"),
 ]
+
+_NODES = {}
 
 
 def fix_for(reason: str) -> str:
@@ -190,45 +208,176 @@ def reject_constant(name):
     fail_input("invalid JSON")
 
 
-def arm(data: dict, key: str) -> Optional[dict]:
+def proportion(value, label: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        fail_input(f"{label} must be a proportion between 0 and 1")
+    rate = float(value)
+    if not math.isfinite(rate) or rate <= 0.0 or rate >= 1.0:
+        fail_input(f"{label} must be a proportion between 0 and 1")
+    return rate
+
+
+def relative_lift(data: dict) -> float:
+    if "lift" not in data or data.get("lift") is None:
+        return DEFAULT_LIFT
+    value = data.get("lift")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        fail_input("lift must be a number")
+    lift = float(value)
+    if not math.isfinite(lift) or lift <= 0.0 or lift > MAX_LIFT:
+        fail_input("lift must be greater than 0 and at most 20")
+    return lift
+
+
+def required_per_arm(p1: float, p2: float) -> int:
+    """Sends per arm to detect p1 vs p2. Rounded up so the plan is not short."""
+    diff = p2 - p1
+    n = SAMPLE_FACTOR * (p1 * (1.0 - p1) + p2 * (1.0 - p2)) / (diff * diff)
+    return int(math.ceil(n - 1e-9))
+
+
+def _floor_float(value: float) -> float:
+    return 1e-300 if abs(value) < 1e-300 else value
+
+
+def _fraction(a: float, b: float, x: float) -> float:
+    """Lentz continued fraction for the incomplete-beta tail."""
+    c = 1.0
+    d = 1.0 / _floor_float(1.0 - (a + b) * x / (a + 1.0))
+    h = d
+    for m in range(1, 1001):
+        terms = (
+            m * (b - m) * x / ((a + 2 * m - 1) * (a + 2 * m)),
+            -(a + m) * (a + b + m) * x / ((a + 2 * m) * (a + 2 * m + 1)),
+        )
+        for q in terms:
+            d = 1.0 / _floor_float(1.0 + q * d)
+            c = _floor_float(1.0 + q / c)
+            delta = d * c
+            h *= delta
+            if q < 0 and abs(delta - 1.0) < 1e-13:
+                return h
+    raise RuntimeError("incomplete beta did not converge")
+
+
+def _cdf(x: float, a: float, b: float, log_beta: float) -> float:
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+    front = math.exp(a * math.log(x) + b * math.log1p(-x) - log_beta)
+    if x < (a + 1.0) / (a + b + 2.0):
+        return front * _fraction(a, b, x) / a
+    return 1.0 - front * _fraction(b, a, 1.0 - x) / b
+
+
+def _nodes(n: int):
+    if n in _NODES:
+        return _NODES[n]
+    out = []
+    for i in range(n):
+        z = math.cos(math.pi * (i + 0.75) / (n + 0.5))
+        derivative = 1.0
+        for _ in range(20):
+            p = 1.0
+            q = 0.0
+            for k in range(1, n + 1):
+                old = p
+                p = ((2 * k - 1) * z * p - (k - 1) * q) / k
+                q = old
+            derivative = n * (z * p - q) / (z * z - 1.0)
+            step = p / derivative
+            z -= step
+            if abs(step) < 1e-15:
+                break
+        weight = 2.0 / ((1.0 - z * z) * derivative * derivative)
+        out.append((z, weight))
+    _NODES[n] = out
+    return out
+
+
+def probability(n_b: int, k_b: int, n_v: int, k_v: int, multiplier: float = 1.5) -> float:
+    """P(p_variant >= multiplier * p_baseline) for independent Beta(1, 1) posteriors.
+
+    Deterministic Gauss-Legendre quadrature. No randomness.
+    """
+    if multiplier <= 1.0:
+        raise RuntimeError("multiplier must be greater than 1")
+    ca, cb = 1.0 + k_b, 1.0 + n_b - k_b
+    va, vb = 1.0 + k_v, 1.0 + n_v - k_v
+    log_c = math.lgamma(ca) + math.lgamma(cb) - math.lgamma(ca + cb)
+    log_v = math.lgamma(va) + math.lgamma(vb) - math.lgamma(va + vb)
+    # Map Gauss-Legendre [-1, 1] onto (0, 1/multiplier). Past that point a
+    # variant rate cannot clear the bar, because a rate cannot exceed 1.
+    scale = 2.0 * multiplier
+    last = None
+    for n in (128, 256, 512, 1024, 2048):
+        total = 0.0
+        for z, weight in _nodes(n):
+            x = (z + 1.0) / scale
+            w = weight / scale
+            density = math.exp((ca - 1.0) * math.log(x) + (cb - 1.0) * math.log1p(-x) - log_c)
+            # I_{1-t}(vb, va) = P(p_variant >= t) for t = multiplier * x.
+            total += w * density * _cdf(1.0 - multiplier * x, vb, va, log_v)
+        total = max(0.0, min(1.0, total))
+        if last is not None and abs(last - total) < 1e-9:
+            return total
+        last = total
+    raise RuntimeError("posterior quadrature did not converge")
+
+
+def decide(n_b: int, k_b: int, n_v: int, k_v: int, lift: float = DEFAULT_LIFT) -> str:
+    """Winner rule on the counts alone. The sample floor is a separate gate."""
+    successes = k_b + k_v
+    if successes < MIN_POSITIVES or not n_b or not n_v:
+        return NO_CALL
+    p = probability(n_b, k_b, n_v, k_v, 1.0 + lift)
+    rate_b = k_b / n_b
+    rate_v = k_v / n_v
+    if p >= ADOPT_AT and rate_v > rate_b:
+        return "variant wins"
+    if p <= DROP_AT and rate_b > rate_v:
+        return "baseline wins"
+    return NO_CALL
+
+
+def pct(rate: float) -> str:
+    text = f"{rate * 100:.4f}".rstrip("0").rstrip(".")
+    return text + "%"
+
+
+def meeting_metric(metric: str) -> bool:
+    return metric in MEETING_METRICS
+
+
+def metric_phrase(metric: str) -> str:
+    if meeting_metric(metric):
+        return "meetings per sent"
+    return "positive replies per sent"
+
+
+def count_key(metric: str) -> str:
+    return "meetings" if meeting_metric(metric) else "positive_replies"
+
+
+def arm(data: dict, key: str, metric: str) -> Optional[dict]:
     value = data.get(key)
     if value is None:
         return None
     if not isinstance(value, dict):
         fail_input(f"{key} must be an object")
-    sent, pos = value.get("sent"), value.get("positive_replies")
+    field = count_key(metric) if metric in METRICS else "positive_replies"
+    sent, pos = value.get("sent"), value.get(field)
     for n in (sent, pos):
         if isinstance(n, bool) or not isinstance(n, int) or not 0 <= n <= MAX_COUNT:
-            fail_input(f"{key} needs sent and positive_replies as whole numbers from 0 to {MAX_COUNT}")
+            fail_input(f"{key} needs sent and {field} as whole numbers from 0 to {MAX_COUNT}")
     if pos > sent:
-        fail_input(f"{key}: positive_replies cannot exceed sent")
-    return {"sent": sent, "positive_replies": pos}
-
-
-def two_proportion_p(a: dict, b: dict) -> float:
-    n1, n2 = a["sent"], b["sent"]
-    if not n1 or not n2:
-        return 1.0
-    x1, x2 = a["positive_replies"], b["positive_replies"]
-    pooled = (x1 + x2) / (n1 + n2)
-    se = math.sqrt(pooled * (1 - pooled) * (1 / n1 + 1 / n2))
-    if se == 0:
-        return 1.0
-    z = (x2 / n2 - x1 / n1) / se
-    return math.erfc(abs(z) / math.sqrt(2))
-
-
-def expected_small_arm(a: dict, b: dict) -> float:
-    """The smaller of expected positives and expected non-replies in the smaller arm."""
-    n1, n2 = a["sent"], b["sent"]
-    if not n1 or not n2:
-        return 0.0
-    pooled = (a["positive_replies"] + b["positive_replies"]) / (n1 + n2)
-    return min(pooled, 1 - pooled) * min(n1, n2)
+        fail_input(f"{key}: {field} cannot exceed sent")
+    return {"sent": sent, "successes": pos}
 
 
 def rate(a: dict) -> float:
-    return a["positive_replies"] / a["sent"] if a["sent"] else 0.0
+    return a["successes"] / a["sent"] if a["sent"] else 0.0
 
 
 def check(data: dict) -> dict:
@@ -238,14 +387,12 @@ def check(data: dict) -> dict:
         fail_input("type must be list, copy, offer or combined")
     changes = word_list(data, "changes", CONTENT | SETUP)
     metric = text_field(data, "metric").lower()
-    floor = data.get("min_sent_per_arm", DEFAULT_FLOOR)
-    if isinstance(floor, bool) or not isinstance(floor, int) or floor < 1:
-        fail_input("min_sent_per_arm must be a whole number over 0")
+    lift = relative_lift(data)
     call = text_field(data, "conclusion").lower()
     if call and call not in CALLS:
-        fail_input("conclusion must be variant wins, baseline wins, no difference or inconclusive")
+        fail_input("conclusion must be variant wins, baseline wins, no call yet or inconclusive")
     about = word_list(data, "about", CONTENT)
-    baseline, variant = arm(data, "baseline"), arm(data, "variant")
+    baseline, variant = arm(data, "baseline", metric), arm(data, "variant", metric)
 
     reasons: List[str] = []
     note = ""
@@ -272,45 +419,82 @@ def check(data: dict) -> dict:
         reasons.append("missing metric")
     elif metric not in METRICS:
         reasons.append(f"wrong metric: {metric}")
-    if floor < HARD_MIN_FLOOR:
+
+    planned = None
+    target = None
+    required = None
+    if "baseline_rate" not in data or data.get("baseline_rate") is None:
+        reasons.append("missing baseline rate")
+    else:
+        planned = proportion(data.get("baseline_rate"), "baseline_rate")
+        target = planned * (1.0 + lift)
+        if target >= 1.0:
+            reasons.append(f"lift not detectable: target rate is {pct(target)}")
+        else:
+            required = required_per_arm(planned, target)
+
+    if "min_sent_per_arm" in data and data.get("min_sent_per_arm") is not None:
+        floor = data.get("min_sent_per_arm")
+        if isinstance(floor, bool) or not isinstance(floor, int) or not 1 <= floor <= MAX_COUNT:
+            fail_input("min_sent_per_arm must be a whole number over 0")
+    elif required is None:
+        floor = HARD_MIN_FLOOR
+    else:
+        floor = max(HARD_MIN_FLOOR, required)
+
+    if required is not None and floor < max(HARD_MIN_FLOOR, required):
+        need = max(HARD_MIN_FLOOR, required)
+        reasons.append(
+            f"sample floor too low: {floor} sends per arm "
+            f"(need {need} to detect {pct(planned)} vs {pct(target)})"
+        )
+    elif floor < HARD_MIN_FLOOR:
         reasons.append(f"sample floor too low: {floor} sends per arm (minimum {HARD_MIN_FLOOR})")
 
+    powered = required is not None and floor >= max(HARD_MIN_FLOOR, required)
     stage, readout, suggested = "card", None, ""
     if (baseline is None) != (variant is None):
         reasons.append("readout needs both arms")
     elif baseline is None and call:
         reasons.append("concluded early: no counts recorded for either arm")
     elif baseline and variant:
-        p = two_proportion_p(baseline, variant)
-        positives = baseline["positive_replies"] + variant["positive_replies"]
+        successes = baseline["successes"] + variant["successes"]
         short = [f"{name} {a['sent']} of {floor}" for name, a in (("baseline", baseline), ("variant", variant))
                  if a["sent"] < floor]
-        stage = "running" if short else "readout"
-        leader = "variant wins" if rate(variant) > rate(baseline) else "baseline wins"
-        expected = expected_small_arm(baseline, variant)
-        enough = positives >= MIN_POSITIVES and expected >= MIN_EXPECTED
-        callable_gap = enough and p < ALPHA
-        suggested = "" if short else (leader if callable_gap else ("no difference" if enough else "inconclusive"))
+        reached = not short
+        stage = "readout" if reached else "running"
+        posterior = None
+        if baseline["sent"] and variant["sent"]:
+            try:
+                posterior = probability(baseline["sent"], baseline["successes"],
+                                        variant["sent"], variant["successes"], 1.0 + lift)
+            except RuntimeError:
+                fail_input("could not compute the read")
+        posterior_call = decide(baseline["sent"], baseline["successes"],
+                                variant["sent"], variant["successes"], lift)
+        suggested = posterior_call if reached and powered else NO_CALL
         readout = dict(baseline_rate=round(rate(baseline), 4), variant_rate=round(rate(variant), 4),
-                       p_value=round(p, 4), positives=positives)
-        if call and short:
+                       p_lift=None if posterior is None else round(posterior, 4),
+                       lift=lift, successes=successes, call=suggested)
+        stated = NO_CALL if call in QUIET else call
+        if call and not reached:
             reasons.append(f"concluded early: {', '.join(short)} sends")
-        elif call in ("variant wins", "baseline wins"):
-            if positives < MIN_POSITIVES:
-                reasons.append(f"too few positive replies to call a winner: {positives} (need {MIN_POSITIVES})")
-            elif expected < MIN_EXPECTED:
-                reasons.append(f"arms too uneven to call a winner: the smaller arm expects "
-                               f"{expected:.1f} positives or non-replies (need {MIN_EXPECTED})")
-            elif p >= ALPHA:
-                reasons.append(f"not significant: p = {p:.2f}")
-            elif call != leader:
-                reasons.append(f"call contradicts the counts: the counts say {leader}")
-        elif call == "no difference" and callable_gap:
-            reasons.append(f"call contradicts the counts: the gap is significant (p = {p:.3f}), {leader}")
-        elif call == "no difference" and not enough:
-            reasons.append(f"too little data to call no difference: {positives} positive replies, "
-                           f"smaller arm expects {expected:.1f}")
-        if call and call != "inconclusive" and about:
+        elif call in WINNERS:
+            noun = "meetings" if meeting_metric(metric) else "positive replies"
+            if successes < MIN_POSITIVES:
+                reasons.append(f"too few {noun} to call a winner: {successes} (need {MIN_POSITIVES})")
+            elif stated != posterior_call and posterior_call in WINNERS:
+                reasons.append(f"call contradicts the counts: the counts say {posterior_call}")
+            elif stated != posterior_call:
+                if posterior is None:
+                    reasons.append("no call yet: an arm has no sends")
+                else:
+                    reasons.append(
+                        f"no call yet: P(variant at least {1.0 + lift:g}x baseline) is {posterior:.2f}"
+                    )
+        elif stated == NO_CALL and reached and powered and posterior_call in WINNERS:
+            reasons.append(f"call contradicts the counts: the counts say {posterior_call}")
+        if call in WINNERS and about:
             outside = about if kind == "combined" else [a for a in about if a != kind]
             if outside:
                 reasons.append(f"claim outside the test: a {kind or 'untyped'} test cannot show {', '.join(outside)}")
@@ -323,11 +507,15 @@ def check(data: dict) -> dict:
         nxt = f"Next: keep both arms running to {floor} sends each; make no call yet."
     elif not call:
         nxt = f"Next: set conclusion to \"{suggested}\" and run this again."
+    elif suggested == NO_CALL or call in QUIET:
+        nxt = "Next: no call yet. Log it, and do not make this the default."
     else:
-        nxt = "Next: log the result and pick next week's one change (/cold-email:cold-email rhythm)."
+        nxt = "Next: log the result. Confirm it on fresh recipients before it becomes the default (/cold-email:cold-email rhythm)."
 
-    return dict(ok=not reasons, stage=stage, min_sent_per_arm=floor, readout=readout,
-                suggested_call=suggested, note=note, reasons=reasons,
+    return dict(ok=not reasons, stage=stage, min_sent_per_arm=floor, required_per_arm=required,
+                baseline_rate=planned, lift=lift, multiplier=1.0 + lift,
+                count_key=count_key(metric) if metric in METRICS else "positive_replies",
+                readout=readout, suggested_call=suggested, note=note, reasons=reasons,
                 fixes=[fix_for(r) for r in reasons], next=nxt)
 
 
@@ -335,15 +523,21 @@ def format_text(result: dict, data: dict) -> str:
     lines = []
     readout = result["readout"]
     if readout:
+        field = result["count_key"]
         b, v = data["baseline"], data["variant"]
-        lines.append(f"baseline {readout['baseline_rate'] * 100:.1f}% ({b['positive_replies']}/{b['sent']}) vs "
-                     f"variant {readout['variant_rate'] * 100:.1f}% ({v['positive_replies']}/{v['sent']}), "
-                     f"p = {readout['p_value']:.3f}")
+        p_text = "n/a" if readout["p_lift"] is None else f"{readout['p_lift']:.3f}"
+        lines.append(
+            f"baseline {readout['baseline_rate'] * 100:.1f}% ({b[field]}/{b['sent']}) vs "
+            f"variant {readout['variant_rate'] * 100:.1f}% ({v[field]}/{v['sent']}), "
+            f"P(variant at least {result['multiplier']:g}x baseline) = {p_text}"
+        )
+        lines.append(readout["call"])
     if result["note"]:
         lines.append(f"note: {result['note']}")
+    phrase = metric_phrase(text_field(data, "metric").lower())
     if result["ok"]:
         lines.insert(0, f"ok ({result['stage']}): floor {result['min_sent_per_arm']} sends per arm, "
-                        "metric positive replies per sent")
+                        f"metric {phrase}")
     else:
         lines.append("refused:")
         for reason, fix in zip(result["reasons"], result["fixes"]):

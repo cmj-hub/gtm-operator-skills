@@ -3,6 +3,8 @@
   "type": "copy",
   "changes": ["copy", "infrastructure"],
   "metric": "positive_reply_rate",
+  "baseline_rate": 0.02,
+  "lift": 0.5,
   "min_sent_per_arm": 300,
   "baseline": {"name": "pain-first opener", "sent": 140, "positive_replies": 1},
   "variant": {"name": "job-post quote opener, from the new domains", "sent": 135, "positive_replies": 5},
