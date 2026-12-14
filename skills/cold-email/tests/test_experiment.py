@@ -112,7 +112,7 @@ class Card(unittest.TestCase):
         result = exp.check(data)
         self.assertTrue(result["ok"], result["reasons"])
         self.assertEqual(result["count_key"], "meetings")
-        self.assertIn(result["suggested_call"], ("no call yet", "variant wins", "baseline wins"))
+        self.assertIn(result["suggested_call"], ("no call yet", "variant wins", "drop variant / retain control"))
 
 
 class Readout(unittest.TestCase):
@@ -133,8 +133,8 @@ class Readout(unittest.TestCase):
         self.assertGreaterEqual(result["readout"]["p_lift"], 0.95)
         self.assertEqual(result["readout"]["call"], "variant wins")
 
-    def test_baseline_wins_when_probability_is_at_most_five_percent(self):
-        result = exp.check(card(conclusion="baseline wins", about=["copy"], **BASELINE_WINS))
+    def test_drop_variant_when_probability_is_at_most_five_percent(self):
+        result = exp.check(card(conclusion="drop variant / retain control", about=["copy"], **BASELINE_WINS))
         self.assertTrue(result["ok"], result["reasons"])
         self.assertLessEqual(result["readout"]["p_lift"], 0.05)
 
@@ -162,7 +162,7 @@ class Readout(unittest.TestCase):
         self.assertTrue(any(r.startswith("no call yet") for r in rs))
 
     def test_wrong_direction_refused(self):
-        rs = reasons(card(conclusion="baseline wins", **WINNER))
+        rs = reasons(card(conclusion="drop variant / retain control", **WINNER))
         self.assertTrue(any(r.startswith("call contradicts the counts") for r in rs))
 
     def test_quiet_call_refused_when_the_counts_pick_a_winner(self):
@@ -253,7 +253,7 @@ class ReviewFixes(unittest.TestCase):
         sparse = dict(baseline={"sent": 200, "positive_replies": 1},
                       variant={"sent": 20000, "positive_replies": 9})
         data = card(baseline_rate=0.4, min_sent_per_arm=200, **sparse)
-        self.assertEqual(exp.check(data)["suggested_call"], "baseline wins")
+        self.assertEqual(exp.check(data)["suggested_call"], "drop variant / retain control")
         rs = reasons(card(conclusion="variant wins", baseline_rate=0.4, min_sent_per_arm=200, **sparse))
         self.assertTrue(any(r.startswith("call contradicts the counts") for r in rs))
 
@@ -280,9 +280,9 @@ class ReviewRound2(unittest.TestCase):
         near_all = dict(baseline={"sent": 300, "positive_replies": 296},
                         variant={"sent": 300, "positive_replies": 300})
         result = exp.check(card(baseline_rate=0.2, min_sent_per_arm=300, **near_all))
-        self.assertEqual(result["suggested_call"], "no call yet")
+        self.assertEqual(result["suggested_call"], "drop variant / retain control")
         rs = reasons(card(conclusion="variant wins", baseline_rate=0.2, min_sent_per_arm=300, **near_all))
-        self.assertTrue(any(r.startswith("no call yet") for r in rs))
+        self.assertTrue(any(r.startswith("call contradicts the counts") for r in rs))
 
     def test_no_difference_is_rejected_input(self):
         result = run(["--stdin"], stdin='{"conclusion": "no difference"}')

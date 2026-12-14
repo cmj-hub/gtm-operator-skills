@@ -29,9 +29,8 @@ refused when:
  10. it calls a winner on fewer than 10 successes in all
  11. it calls a winner the beta-binomial read does not support. Each arm
      is Beta(1+successes, 1+sent−successes). The probability is
-     P(p_variant ≥ (1+lift)·p_baseline), computed with fixed quadrature.
-     Variant wins at 0.95 or more. Baseline wins at 0.05 or less, and
-     only when the baseline rate is ahead. Anything else is "no call yet"
+     P(p_variant ≥ (1+lift)·p_baseline), computed over effective posterior support.
+     Variant wins at 0.95 or more. Drop variant / retain control at 0.05 or less, without proving control superiority. Anything else is "no call yet"
      and is a pass.
  12. the call runs against the counts
  13. a winner claims something the test type cannot show (`about`): a
@@ -49,7 +48,7 @@ Input JSON (see examples/experiment.json):
      "baseline": {"name": "...", "sent": 4000, "positive_replies": 80},
      "variant":  {"name": "...", "sent": 4000, "positive_replies": 160},
      "conclusion": "no call yet", "about": ["copy"]}
-    conclusion is "variant wins", "baseline wins", "no call yet" or "inconclusive".
+    conclusion is "variant wins", "drop variant / retain control", "no call yet" or "inconclusive".
 
 EXIT CODES:
     0   ok (card ready, test running, or a readout the counts support)
@@ -85,7 +84,7 @@ SETUP = {"infrastructure", "timing"}
 REPLY_METRICS = {"positive_reply_rate", "positive_replies_per_sent"}
 MEETING_METRICS = {"meeting_rate", "meetings_per_sent"}
 METRICS = REPLY_METRICS | MEETING_METRICS
-WINNERS = {"variant wins", "baseline wins"}
+WINNERS = {"variant wins", "drop variant / retain control"}
 QUIET = {"no call yet", "inconclusive"}
 CALLS = WINNERS | QUIET
 MAX_COUNT = 10 ** 12  # larger numbers are not real send counts
@@ -109,7 +108,7 @@ FIXES = [
     ("concluded early", "clear conclusion and keep both arms running to the floor"),
     ("too few positive replies", "call it no call yet; for a firmer answer, plan a new test with a floor set before it starts"),
     ("too few meetings", "call it no call yet; for a firmer answer, plan a new test with a floor set before it starts"),
-    ("no call yet", "call it no call yet; variant wins needs P of 0.95 or more, baseline wins needs P of 0.05 or less"),
+    ("no call yet", "call it no call yet; variant wins needs P of 0.95 or more, drop variant / retain control needs P of 0.05 or less"),
     ("call contradicts the counts", "make the call the counts support"),
     ("claim outside the test", "claim only what this test varied; test the rest on its own"),
 ]
@@ -232,7 +231,11 @@ def relative_lift(data: dict) -> float:
 def required_per_arm(p1: float, p2: float) -> int:
     """Sends per arm to detect p1 vs p2. Rounded up so the plan is not short."""
     diff = p2 - p1
+    if diff <= 0.0 or diff * diff == 0.0:
+        fail_input("target gap is not representable")
     n = SAMPLE_FACTOR * (p1 * (1.0 - p1) + p2 * (1.0 - p2)) / (diff * diff)
+    if not math.isfinite(n) or n > MAX_COUNT:
+        fail_input("sample requirement exceeds supported count range")
     return int(math.ceil(n - 1e-9))
 
 
@@ -299,7 +302,8 @@ def _nodes(n: int):
 def probability(n_b: int, k_b: int, n_v: int, k_v: int, multiplier: float = 1.5) -> float:
     """P(p_variant >= multiplier * p_baseline) for independent Beta(1, 1) posteriors.
 
-    Deterministic Gauss-Legendre quadrature. No randomness.
+    Deterministic Gauss-Legendre quadrature over posterior support, with
+    normalization and refinement checks. Validated up to 10 million per arm.
     """
     if multiplier <= 1.0:
         raise RuntimeError("multiplier must be greater than 1")
@@ -307,21 +311,39 @@ def probability(n_b: int, k_b: int, n_v: int, k_v: int, multiplier: float = 1.5)
     va, vb = 1.0 + k_v, 1.0 + n_v - k_v
     log_c = math.lgamma(ca) + math.lgamma(cb) - math.lgamma(ca + cb)
     log_v = math.lgamma(va) + math.lgamma(vb) - math.lgamma(va + vb)
-    # Map Gauss-Legendre [-1, 1] onto (0, 1/multiplier). Past that point a
-    # variant rate cannot clear the bar, because a rate cannot exceed 1.
-    scale = 2.0 * multiplier
+    # lgamma subtraction loses precision at still larger counts. Refuse those
+    # reads until a separately validated asymptotic implementation is available.
+    if max(n_b, n_v) > 10_000_000:
+        raise RuntimeError("posterior counts exceed validated range")
+
+    def support(a, b):
+        mean = a / (a + b)
+        sd = math.sqrt(a * b / ((a + b) ** 2 * (a + b + 1)))
+        return max(0.0, mean - 16 * sd), min(1.0, mean + 16 * sd)
+
+    lo, hi = support(ca, cb)
+    vlo, vhi = support(va, vb)
+    # Split at both posteriors' mass: a narrow variant CDF transition can
+    # otherwise fall between nodes even when the control density is resolved.
+    points = sorted({lo, hi, *[x / multiplier for x in (vlo, vhi)
+                              if lo < x / multiplier < hi]})
+    mass = _cdf(hi, ca, cb, log_c) - _cdf(lo, ca, cb, log_c)
+    if abs(mass - 1.0) > 1e-6:
+        raise RuntimeError("posterior support omits mass")
     last = None
-    for n in (128, 256, 512, 1024, 2048):
-        total = 0.0
-        for z, weight in _nodes(n):
-            x = (z + 1.0) / scale
-            w = weight / scale
-            density = math.exp((ca - 1.0) * math.log(x) + (cb - 1.0) * math.log1p(-x) - log_c)
-            # I_{1-t}(vb, va) = P(p_variant >= t) for t = multiplier * x.
-            total += w * density * _cdf(1.0 - multiplier * x, vb, va, log_v)
-        total = max(0.0, min(1.0, total))
-        if last is not None and abs(last - total) < 1e-9:
-            return total
+    for n in (32, 64, 128, 256, 512):
+        total = normalization = 0.0
+        for left, right in zip(points, points[1:]):
+            half = (right - left) / 2
+            for z, weight in _nodes(n):
+                x = left + (z + 1.0) * half
+                density = math.exp((ca - 1.0) * math.log(x)
+                                   + (cb - 1.0) * math.log1p(-x) - log_c)
+                w = weight * half * density
+                normalization += w
+                total += w * _cdf(1.0 - multiplier * x, vb, va, log_v)
+        if abs(normalization - mass) < 1e-6 and last is not None and abs(last - total) < 1e-8:
+            return max(0.0, min(1.0, total / normalization))
         last = total
     raise RuntimeError("posterior quadrature did not converge")
 
@@ -336,8 +358,8 @@ def decide(n_b: int, k_b: int, n_v: int, k_v: int, lift: float = DEFAULT_LIFT) -
     rate_v = k_v / n_v
     if p >= ADOPT_AT and rate_v > rate_b:
         return "variant wins"
-    if p <= DROP_AT and rate_b > rate_v:
-        return "baseline wins"
+    if p <= DROP_AT:
+        return "drop variant / retain control"
     return NO_CALL
 
 
@@ -390,7 +412,7 @@ def check(data: dict) -> dict:
     lift = relative_lift(data)
     call = text_field(data, "conclusion").lower()
     if call and call not in CALLS:
-        fail_input("conclusion must be variant wins, baseline wins, no call yet or inconclusive")
+        fail_input("conclusion must be variant wins, drop variant / retain control, no call yet or inconclusive")
     about = word_list(data, "about", CONTENT)
     baseline, variant = arm(data, "baseline", metric), arm(data, "variant", metric)
 
@@ -477,7 +499,7 @@ def check(data: dict) -> dict:
                        p_lift=None if posterior is None else round(posterior, 4),
                        lift=lift, successes=successes, call=suggested)
         stated = NO_CALL if call in QUIET else call
-        if call and not reached:
+        if call in WINNERS and not reached:
             reasons.append(f"concluded early: {', '.join(short)} sends")
         elif call in WINNERS:
             noun = "meetings" if meeting_metric(metric) else "positive replies"
@@ -510,7 +532,7 @@ def check(data: dict) -> dict:
     elif suggested == NO_CALL or call in QUIET:
         nxt = "Next: no call yet. Log it, and do not make this the default."
     else:
-        nxt = "Next: log the result. Confirm it on fresh recipients before it becomes the default (/cold-email:cold-email rhythm)."
+        nxt = "Next: log this screening result. Consequential adoption requires the assigned-person D1 rule, prior sensitivity check and passed frozen D2 confirmation; see test mode."
 
     return dict(ok=not reasons, stage=stage, min_sent_per_arm=floor, required_per_arm=required,
                 baseline_rate=planned, lift=lift, multiplier=1.0 + lift,
