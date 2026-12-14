@@ -81,7 +81,7 @@ BINARY_ASK = re.compile(r"^(?:tell|let|identify|state|answer)\s+(?:me\s+|us\s+)?
 DESCRIBE_REQUEST = re.compile(
     r"^(?:can|could|will|would|may|might)\s+(?:you|we|i|someone|somebody|anyone|anybody|"
     r"the\s+(?:operator|reader|analyst))\s+(?:please\s+)?(?:\w+\s+)?"
-    r"(?:describe|explain|list|summari[sz]e|tell|outline)\b", re.I)
+    r"(?:describe|explain|list|summari[sz]e|tell|outline|give|provide)\b", re.I)
 TERMINAL_OR_NOT = re.compile(r"\s+or\s+not\s*([?.!]?)$", re.I)
 HOSTNAME = re.compile(
     r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
@@ -294,7 +294,7 @@ def asks_yes_or_no(text: str) -> bool:
     if BINARY_MARKER.search(text):
         return True
     # "Would you describe this company as a bank?" asks for a category, like "classify ... as".
-    if re.search(r"\bdescribe\s+(?:this|that|the|it)\b[^?,:;]*?\bas\b", text, re.I):
+    if re.search(r"\bdescribe\s+(?!(?:what|how|why|where|who|which|when)\b)[^?,:;]*?\bas\b", text, re.I):
         return True
     segments = [re.findall(r"[A-Za-z']+", part.lower()) for part in re.split(r"[,:;]", text)]
     # Only clauses after the request itself count ("Based on its website, can you describe ..." has none).
