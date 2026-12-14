@@ -293,6 +293,9 @@ def asks_yes_or_no(text: str) -> bool:
     text = text.replace("’", "'")
     if BINARY_MARKER.search(text):
         return True
+    # "Would you describe this company as a bank?" asks for a category, like "classify ... as".
+    if re.search(r"\bdescribe\s+(?:this|that|the|it)\b[^?,:;]*?\bas\b", text, re.I):
+        return True
     segments = [re.findall(r"[A-Za-z']+", part.lower()) for part in re.split(r"[,:;]", text)]
     # Only clauses after the request itself count ("Based on its website, can you describe ..." has none).
     starts = [i for i, words in enumerate(segments) if words and words[0] in OPENERS | CONTRACTIONS]

@@ -211,6 +211,8 @@ class Question(unittest.TestCase):
             "Can you tell me, based on its website, whether this company accepts deposits?",
             "Can you tell me from its website if this company accepts deposits?",
             "Does the team summarize customer calls automatically?",
+            "Would you describe this company as a deposit-taking bank?",
+            "Would you describe this company as primarily B2B?",
             "Does the team describe its product as open source?",
             "Tell me, based on its website, if this company accepts customer deposits.",
             "Let me know, based on its website, if this company accepts customer deposits.",
