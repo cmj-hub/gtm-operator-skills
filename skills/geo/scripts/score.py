@@ -136,8 +136,18 @@ KILL_MIN_DAYS = 14
 KILL_MAX_DAYS = 180
 
 
+class InputParser(argparse.ArgumentParser):
+    """Reject usage errors without echoing the supplied arguments."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(2, "error: invalid arguments; see --help\n"
+                     "Next: fix the input to match the mode doc, then run this again.\n")
+
+
 def fail_input(message: str) -> None:
     print(f"error: {message}", file=sys.stderr)
+    print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
     raise SystemExit(2)
 
 
@@ -232,7 +242,11 @@ def parse_date(text: object) -> dt.date | None:
 def is_url(text: object) -> bool:
     if not isinstance(text, str):
         return False
-    parsed = urlparse(text.strip())
+    try:
+        parsed = urlparse(text.strip())
+        parsed.hostname, parsed.port  # an unreadable host or port raises here
+    except ValueError:
+        return False
     return parsed.scheme in ("http", "https") and bool(parsed.netloc)
 
 
@@ -657,7 +671,7 @@ def score(values: dict, base: Path, today: dt.date) -> list:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
+    parser = InputParser(
         description="Score a findability draft",
         epilog=EXAMPLE,
         formatter_class=argparse.RawDescriptionHelpFormatter,

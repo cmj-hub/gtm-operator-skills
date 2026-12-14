@@ -56,8 +56,18 @@ URL_RE = re.compile(r"^https?://", re.IGNORECASE)
 DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 
 
+class InputParser(argparse.ArgumentParser):
+    """Reject usage errors without echoing the supplied arguments."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(2, "error: invalid arguments; see --help\n"
+                     "Next: fix the input to match the mode doc, then run this again.\n")
+
+
 def fail_input(message: str) -> None:
     print(f"error: {message}", file=sys.stderr)
+    print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
     raise SystemExit(2)
 
 
@@ -128,7 +138,11 @@ def parse_iso_date(value: str) -> date | None:
 def url_ok(url: str) -> bool:
     if not URL_RE.match(url):
         return False
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(url)
+        parsed.hostname, parsed.port  # an unreadable host or port raises here
+    except ValueError:
+        return False
     if parsed.scheme not in ("http", "https"):
         return False
     if not parsed.netloc or "." not in parsed.netloc:
@@ -241,7 +255,7 @@ def parse_as_of(value: str | None) -> date:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
+    parser = InputParser(
         description="Score a dated, linkable buying signal.",
         epilog=EXAMPLE,
         formatter_class=argparse.RawDescriptionHelpFormatter,

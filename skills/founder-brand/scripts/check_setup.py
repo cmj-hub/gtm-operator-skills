@@ -31,7 +31,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from score_post import clean_phrase, fail_input, read_text  # noqa: E402
+from score_post import InputParser, clean_phrase, fail_input, read_text  # noqa: E402
 
 PILLARS = ["pillar", "proof", "process", "person"]
 SETUP = "/founder-brand:founder-brand setup"
@@ -99,9 +99,9 @@ def check_config(path: Path) -> dict:
     try:
         data = json.loads(read_text(str(path)))
     except json.JSONDecodeError:
-        fail_input(f"invalid JSON: {path.name}")
+        fail_input("invalid JSON")
     if not isinstance(data, dict):
-        fail_input(f"{path.name} must be a JSON object")
+        fail_input("the file must be a JSON object")
 
     pillars = data.get("pillars") if isinstance(data.get("pillars"), dict) else {}
     topic_counts = {}
@@ -269,7 +269,7 @@ def format_text(s: dict) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
+    parser = InputParser(
         description="Check founder-brand setup and this week's queue. Exit 0 ready, 1 setup incomplete, 2 bad input.",
         epilog="example: python3 scripts/check_setup.py --dir .   # run in your project folder",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -284,7 +284,7 @@ def main() -> int:
 
     root = Path(args.dir)
     if not root.is_dir():
-        fail_input(f"not a folder: {args.dir}")
+        fail_input("not a folder")
     try:
         today = dt.date.fromisoformat(args.today) if args.today else dt.date.today()
     except ValueError:

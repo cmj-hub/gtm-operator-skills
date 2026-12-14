@@ -126,8 +126,18 @@ class PageParser(HTMLParser):
                 self.links.append((text, self._current_href))
 
 
+class InputParser(argparse.ArgumentParser):
+    """Reject usage errors without echoing the supplied arguments."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(2, "error: invalid arguments; see --help\n"
+                     "Next: fix the input to match the mode doc, then run this again.\n")
+
+
 def fail_input(message: str) -> None:
     print(f"error: {message}", file=sys.stderr)
+    print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
     raise SystemExit(2)
 
 
@@ -136,8 +146,11 @@ def read_bytes(path: str) -> str:
 
     p = Path(path)
     if not p.is_file():
-        fail_input(f"file not found: {path}")
-    raw = p.read_bytes()
+        fail_input("file not found")
+    try:
+        raw = p.read_bytes()
+    except OSError:
+        fail_input("cannot read file")
     if len(raw) > MAX_BYTES:
         raw = raw[:MAX_BYTES]
     return raw.decode("utf-8", errors="replace")
@@ -227,7 +240,7 @@ def fetch(url: str, *, required: bool = True) -> tuple[int, str]:
                     err.close()
     except (URLError, TimeoutError, ValueError, OSError) as err:
         if required:
-            fail_input(f"fetch failed: {url} ({err})")
+            fail_input("fetch failed: check the domain and your connection")
         return 0, ""
     if len(raw) > MAX_BYTES:
         raw = raw[:MAX_BYTES]
@@ -509,7 +522,11 @@ def render_text(report: dict) -> str:
 
 
 def origin_from(page_url: str) -> str:
-    parts = urlparse(page_url)
+    try:
+        parts = urlparse(page_url)
+        parts.port  # an unreadable port raises here too
+    except ValueError:
+        fail_input("page URL is not a valid URL")
     if not parts.scheme or not parts.netloc:
         fail_input("page URL must include a scheme and host")
     return f"{parts.scheme}://{parts.netloc}"
@@ -548,7 +565,7 @@ def fetch_domain(domain: str) -> dict:
         status, html = fetch(alt)
         page_url = alt
     if status >= 400:
-        fail_input(f"homepage returned {status} for {page_url}")
+        fail_input(f"homepage returned HTTP {status}")
     origin = origin_from(page_url)
     robots_url = urljoin(origin, "/robots.txt")
     llms_url = urljoin(origin, "/llms.txt")
@@ -585,7 +602,7 @@ def fetch_domain(domain: str) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Print three GTM gaps from public pages.")
+    parser = InputParser(description="Print three GTM gaps from public pages.")
     parser.add_argument("--domain", help="example.com")
     parser.add_argument("--html-file", help="offline homepage HTML")
     parser.add_argument("--page-url", help="URL to cite as the homepage source")

@@ -45,8 +45,18 @@ from typing import List, Dict, Optional
 MAX_INPUT_BYTES = 2_000_000
 
 
+class InputParser(argparse.ArgumentParser):
+    """Reject usage errors without echoing the supplied arguments."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(2, "error: invalid arguments; see --help\n"
+                     "Next: fix the input to match the mode doc, then run this again.\n")
+
+
 def fail_input(message: str) -> None:
     print(f"error: {message}", file=sys.stderr)
+    print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
     raise SystemExit(2)
 
 
@@ -59,19 +69,19 @@ def read_text(path: str) -> str:
         with open(path, "rb") as handle:
             raw = handle.read(MAX_INPUT_BYTES + 1)
     except IsADirectoryError:
-        fail_input(f"not a file: {path}")
+        fail_input("not a file")
     except FileNotFoundError:
-        fail_input(f"file not found: {path}")
+        fail_input("file not found")
     except OSError:
-        fail_input(f"cannot read file: {path}")
+        fail_input("cannot read file")
     if len(raw) > MAX_INPUT_BYTES:
-        fail_input(f"file is too large: {path}")
+        fail_input("file is too large")
     if raw.startswith(b"\xef\xbb\xbf"):
         raw = raw[3:]
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
-        fail_input(f"file is not UTF-8 text: {path}")
+        fail_input("file is not UTF-8 text")
 
 
 def parse_json(text: str) -> dict:
@@ -637,7 +647,7 @@ def format_text(s: PSPScore) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
+    parser = InputParser(
         description="Score a Pain Signal Profile 0-100. Exit 0 operational, 1 needs work, 2 bad input.",
         epilog="example: python3 scripts/score_psp.py --file examples/good.json",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -658,9 +668,12 @@ def main() -> int:
             TODAY = date.fromisoformat(args.today)
         except ValueError:
             print("--today must be YYYY-MM-DD", file=sys.stderr)
+            print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
             return 2
     persona = False
     hygiene: List[tuple] = []
+    if args.stdin and args.file:
+        fail_input("use --file or --stdin, not both")
     if args.stdin:
         leaf = parse_json(read_stdin_text())
         persona = persona_costume(leaf)
@@ -677,6 +690,7 @@ def main() -> int:
             hygiene = doc_hygiene(text)
     else:
         print("Need --file or --stdin.", file=sys.stderr)
+        print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
         return 2
 
     result = score_psp(psp, persona=persona)

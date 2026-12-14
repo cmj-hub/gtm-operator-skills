@@ -52,8 +52,18 @@ from typing import List, Optional, Tuple
 MAX_INPUT_BYTES = 2_000_000
 
 
+class InputParser(argparse.ArgumentParser):
+    """Reject usage errors without echoing the supplied arguments."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(2, "error: invalid arguments; see --help\n"
+                     "Next: fix the input to match the mode doc, then run this again.\n")
+
+
 def fail_input(message: str) -> None:
     print(f"error: {message}", file=sys.stderr)
+    print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
     raise SystemExit(2)
 
 
@@ -407,7 +417,7 @@ def fields_from_json(data: dict, cli_tier: Optional[int], cli_icp: Optional[str]
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
+    parser = InputParser(
         description="Score one EVP line 0-100. Exit 0 at 70+, 1 under 70 or a list of lines, 2 bad input.",
         epilog="example: python3 scripts/score_evp.py --file examples/t3.good.txt --tier 3 --icp \"Series-B SaaS\"",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -426,6 +436,8 @@ def main() -> int:
     args = parser.parse_args()
 
     props: List[str] = []
+    if args.stdin and args.file:
+        fail_input("use --file or --stdin, not both")
     if args.stdin:
         data = parse_json(read_stdin_text())
         props = prop_list(data)
@@ -464,6 +476,7 @@ def main() -> int:
 
     if not evp:
         print("--evp required.", file=sys.stderr)
+        print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
         return 2
 
     result = score_evp(evp, tier, icp)

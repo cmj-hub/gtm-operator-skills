@@ -90,8 +90,18 @@ SENTENCE_RE = re.compile(r"[^.!?\n]+[.!?]*")
 WORD_RE = re.compile(r"[a-z0-9]+(?:['’][a-z]+)?")
 
 
+class InputParser(argparse.ArgumentParser):
+    """Reject usage errors without echoing the supplied arguments."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(2, "error: invalid arguments; see --help\n"
+                     "Next: fix the input to match the mode doc, then run this again.\n")
+
+
 def fail_input(message: str) -> None:
     print(f"error: {message}", file=sys.stderr)
+    print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
     raise SystemExit(2)
 
 
@@ -272,7 +282,7 @@ def check(data: dict) -> dict:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
+    parser = InputParser(
         description="Score one signal-anchored letter",
         epilog="example: python3 scripts/score_letter.py --file examples/letter-good.json   # exit 0",
     )

@@ -521,8 +521,17 @@ def _read_json_input(path: Optional[str]) -> Optional[dict]:
     return data
 
 
+class InputParser(argparse.ArgumentParser):
+    """Reject usage errors without echoing the supplied arguments."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(2, "error: invalid arguments; see --help\n"
+                     "Next: fix the input to match the mode doc, then run this again.\n")
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(
+    parser = InputParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="example: python3 scripts/check_deliverability.py --file examples/domain.json   # needs dig",
@@ -539,9 +548,11 @@ def main() -> int:
     if args.file or args.stdin:
         if args.file and args.stdin:
             print("error: pass --file or --stdin, not both", file=sys.stderr)
+            print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
             return 2
         payload = _read_json_input(args.file)
         if payload is None:
+            print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
             return 2
         raw_domain = payload.get("domain") if isinstance(payload.get("domain"), str) else ""
         sel = payload.get("selector")
@@ -551,9 +562,11 @@ def main() -> int:
     selector = raw_selector.strip().lower().rstrip(".")
     if not domain:
         print("--domain required.", file=sys.stderr)
+        print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
         return 2
     if not HOST.match(domain) or not SELECTOR.match(selector):
         print("error: domain and selector must be plain DNS names", file=sys.stderr)
+        print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
         return 2
 
     try:
@@ -561,6 +574,7 @@ def main() -> int:
     except DigMissing:
         print("error: `dig` is required (macOS: brew install bind; Debian/Ubuntu: "
               "apt install dnsutils). No checks were run.", file=sys.stderr)
+        print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
         return 2
     if args.json or args.format == "json":
         print(json.dumps(result, indent=2))

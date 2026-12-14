@@ -1,5 +1,7 @@
 # Changelog
 
+- Bad-input scorer errors, including CLI usage errors, end stderr with a `Next:` line.
+
 ## 0.1.0 — 2026-10-08
 
 - Free MIT pack: find then verify; buckets deliverable / catch-all / unknown / invalid.

@@ -35,8 +35,18 @@ from typing import List, Dict, Tuple, Optional, Iterable
 MAX_INPUT_BYTES = 2_000_000
 
 
+class InputParser(argparse.ArgumentParser):
+    """Reject usage errors without echoing the supplied arguments."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(2, "error: invalid arguments; see --help\n"
+                     "Next: fix the input to match the mode doc, then run this again.\n")
+
+
 def fail_input(message: str) -> None:
     print(f"error: {message}", file=sys.stderr)
+    print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
     raise SystemExit(2)
 
 
@@ -45,19 +55,19 @@ def read_text(path: str) -> str:
         with open(path, "rb") as handle:
             raw = handle.read(MAX_INPUT_BYTES + 1)
     except IsADirectoryError:
-        fail_input(f"not a file: {path}")
+        fail_input("not a file")
     except FileNotFoundError:
-        fail_input(f"file not found: {path}")
+        fail_input("file not found")
     except OSError:
-        fail_input(f"cannot read file: {path}")
+        fail_input("cannot read file")
     if len(raw) > MAX_INPUT_BYTES:
-        fail_input(f"file is too large: {path}")
+        fail_input("file is too large")
     if raw.startswith(b"\xef\xbb\xbf"):
         raw = raw[3:]
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
-        fail_input(f"file is not UTF-8 text: {path}")
+        fail_input("file is not UTF-8 text")
 
 
 def parse_json(text: str) -> dict:
@@ -366,6 +376,9 @@ def format_json(result: ReplyScore) -> str:
     return json.dumps(dict(asdict(result), next=next_step(result)), indent=2)
 
 
+SKIPPED: List[int] = []  # batch lines that could not be read
+
+
 def iter_batch(path: str) -> Iterable[Tuple[Optional[str], ReplyScore]]:
     """Yield (line_id, ReplyScore) for each line in a JSONL file."""
     text = read_text(path)
@@ -377,9 +390,11 @@ def iter_batch(path: str) -> Iterable[Tuple[Optional[str], ReplyScore]]:
             obj = json.loads(line)
         except json.JSONDecodeError:
             print(f"line {idx}: bad JSON", file=sys.stderr)
+            SKIPPED.append(idx)
             continue
         if not isinstance(obj, dict):
             print(f"line {idx}: JSON must be an object", file=sys.stderr)
+            SKIPPED.append(idx)
             continue
         body = _as_text(obj.get("body", ""))
         mins = _as_minutes(obj.get("minutes_since_send"))
@@ -388,7 +403,7 @@ def iter_batch(path: str) -> Iterable[Tuple[Optional[str], ReplyScore]]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
+    parser = InputParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="example: python3 scripts/score_reply.py --file examples/replies.jsonl   # exit 0, one row per reply",
@@ -425,11 +440,14 @@ def main() -> int:
     as_json = args.json or args.format == "json"
     if args.batch and args.stdin:
         print("error: pass --file or --stdin, not both", file=sys.stderr)
+        print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
         return 2
     if args.batch:
         results = []
         for label, score in iter_batch(args.batch):
             results.append({"id": label, **asdict(score), "next": next_step(score)})
+        if SKIPPED and not results:
+            fail_input("no line of the batch could be read")
         if as_json:
             print(json.dumps(results, indent=2))
         else:
@@ -448,6 +466,8 @@ def main() -> int:
                 print(f"  {i}. {r['next'][len('Next: '):]}")
             print("")
             print("Next: route each reply as listed above.")
+        if SKIPPED:
+            print(f"Next: fix the {len(SKIPPED)} skipped line(s) and score them again.", file=sys.stderr)
         return 0
 
     if args.stdin:
@@ -460,6 +480,7 @@ def main() -> int:
 
     if not body:
         print("No body provided. Use --body, --stdin, or --file.", file=sys.stderr)
+        print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
         return 2
 
     result = classify(body, mins)

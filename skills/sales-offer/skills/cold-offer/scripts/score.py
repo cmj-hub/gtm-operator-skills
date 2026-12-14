@@ -101,8 +101,18 @@ STOPWORDS = frozenset(
 )
 
 
+class InputParser(argparse.ArgumentParser):
+    """Reject usage errors without echoing the supplied arguments."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(2, "error: invalid arguments; see --help\n"
+                     "Next: fix the input to match the mode doc, then run this again.\n")
+
+
 def fail_input(message: str) -> None:
     print(f"error: {message}", file=sys.stderr)
+    print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
     raise SystemExit(2)
 
 
@@ -393,7 +403,7 @@ EXAMPLE = "example:\n  python3 scripts/score.py --file examples/offer-good.json 
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
+    parser = InputParser(
         description="Score a cold offer draft",
         epilog=EXAMPLE,
         formatter_class=argparse.RawDescriptionHelpFormatter,

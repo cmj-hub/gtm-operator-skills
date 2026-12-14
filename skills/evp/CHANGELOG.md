@@ -1,5 +1,7 @@
 # Changelog
 
+- Bad-input scorer errors, including CLI usage errors, end stderr with a `Next:` line.
+
 ## [0.7.0] — 2026-10-04
 
 One skill per pack. The four sub-skills are modes of `evp`, read on demand.
