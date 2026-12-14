@@ -286,21 +286,31 @@ def question_clause(text: str) -> tuple:
             return "yes/no", " ".join(words)
         if kind:
             later = any(own(w) == "yes/no" for w, _ in clauses[index + 1:])
-            if later and (kind == "instruction" or (words[0] in ASIDE_WORDS and len(segment) > 1)):
+            # a lead-in before a colon ("What I need to know is: does ...") is context too
+            lead_in = ":" in text and segment == words_of(text.split(":", 1)[0])
+            if later and (kind == "instruction" or lead_in or (words[0] in ASIDE_WORDS and len(segment) > 1)):
                 continue
             return "open", " ".join(words)
     return "undecided", text
 
-def asks_yes_or_no(text: str) -> bool:
+# An explicit ask for a yes or no, strong enough to outweigh an open question word.
+EXPLICIT_BINARY = re.compile(r"\b(?:whether|yes\s*(?:/|or|-or-)\s*no)\b"
+                             r"|\b(?:tell|know|ask|check|confirm|say)\b[^?.;:]*?\bif\s+"
+                             r"(?!(?:possible|so|any|anything|needed|necessary|applicable|relevant|known|available|at)\b)\w",
+                             re.I)
+
+
+def asks_yes_or_no(text: str, explicit: bool = False) -> bool:
     """A request that still asks for a yes or no: "whether", "yes or no", "tell ... if", or a
     yes/no question after a colon or comma ("Can you tell me: does this company ...?")."""
     text = text.replace("’", "'")
-    if BINARY_MARKER.search(text):
+    if (EXPLICIT_BINARY if explicit else BINARY_MARKER).search(text):
         return True
     # "Would you describe this company as a bank?" asks for a category, like "classify ... as".
     if re.search(r"\bdescribe\s+(?!(?:what|how|why|where|who|which|when)\b)[^?,:;]*?\bas\b", text, re.I):
         return True
     segments = [re.findall(r"[A-Za-z']+", part.lower()) for part in re.split(r"[,:;]", text)]
+    segments = [words[1:] if words[:1] == ["please"] else words for words in segments]
     # Only clauses after the request itself count ("Based on its website, can you describe ..." has none).
     starts = [i for i, words in enumerate(segments) if words and words[0] in OPENERS | CONTRACTIONS]
     return len(starts) > 1
@@ -313,7 +323,7 @@ def question_problems(q: dict) -> List[str]:
     shape, clause = question_clause(q["text"].replace("’", "'"))
     # an explicit yes/no ask ("whether", "yes or no", "tell me if ...") is positive evidence
     # against an open question, so the open-question refusal stands down for it
-    if shape == "open" and not asks_yes_or_no(q["text"]):
+    if shape == "open" and not asks_yes_or_no(q["text"], explicit=True):
         out.append("not a yes or no question: it asks what, which or how, or asks for a description")
     elif shape == "yes/no" and DESCRIBE_REQUEST.search(clause) and not asks_yes_or_no(q["text"]):
         out.append("not a yes or no question about the company: it asks someone to describe it")
