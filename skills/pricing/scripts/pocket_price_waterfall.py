@@ -82,34 +82,34 @@ def fail_input(message: str) -> None:
 def read_text(path: Path) -> str:
     try:
         if not path.exists():
-            fail_input(f"file not found: {path}")
+            fail_input("file not found")
         if not path.is_file():
-            fail_input(f"not a file: {path}")
+            fail_input("not a file")
         if path.stat().st_size > MAX_INPUT_BYTES:
-            fail_input(f"file is too large: {path}")
+            fail_input("file is too large")
         raw = path.read_bytes()
     except SystemExit:
         raise
     except OSError:
-        fail_input(f"cannot read file: {path}")
+        fail_input("cannot read file")
     if raw.startswith(b"\xef\xbb\xbf"):
         raw = raw[3:]
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
-        fail_input(f"file is not UTF-8 text: {path}")
+        fail_input("file is not UTF-8 text")
 
 
 def write_output(path: str, text: str) -> None:
     dest = Path(path)
     try:
         if dest.exists() and not dest.is_file():
-            fail_input(f"not a file: {path}")
+            fail_input("not a file")
         dest.write_text(text)
     except SystemExit:
         raise
     except OSError:
-        fail_input(f"cannot write output: {path}")
+        fail_input("cannot write output")
 
 
 # Carrying cost of receivables, used to dollarize payment-terms differences.

@@ -93,7 +93,7 @@ def fail_input(message: str) -> None:
 def read_bytes(path: Path) -> bytes:
     try:
         if not path.is_file():
-            fail_input(f"file not found: {path}")
+            fail_input("file not found")
         if path.stat().st_size > MAX_INPUT_BYTES:
             fail_input("file is too large")
         return path.read_bytes()
@@ -291,7 +291,7 @@ def score(data: dict) -> dict:
     names = []
     for item in servers:
         if not isinstance(item, str) or not SERVER_RE.match(item.strip()):
-            fail_input(f"crm_servers holds an unreadable server name: {item!r}")
+            fail_input("crm_servers holds an unreadable server name")
         names.append(item.strip())
 
     settings = data.get("settings")

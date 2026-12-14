@@ -85,7 +85,7 @@ def read_payload(args: argparse.Namespace) -> dict:
     else:
         path = Path(args.file)
         if not path.is_file():
-            fail_input(f"file not found: {path}")
+            fail_input("file not found")
         if path.stat().st_size > MAX_INPUT_BYTES:
             fail_input("file is too large")
         raw = path.read_bytes()

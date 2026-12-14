@@ -69,19 +69,19 @@ def read_text(path: str) -> str:
         with open(path, "rb") as handle:
             raw = handle.read(MAX_INPUT_BYTES + 1)
     except IsADirectoryError:
-        fail_input(f"not a file: {path}")
+        fail_input("not a file")
     except FileNotFoundError:
-        fail_input(f"file not found: {path}")
+        fail_input("file not found")
     except OSError:
-        fail_input(f"cannot read file: {path}")
+        fail_input("cannot read file")
     if len(raw) > MAX_INPUT_BYTES:
-        fail_input(f"file is too large: {path}")
+        fail_input("file is too large")
     if raw.startswith(b"\xef\xbb\xbf"):
         raw = raw[3:]
     try:
         return raw.decode("utf-8")
     except UnicodeDecodeError:
-        fail_input(f"file is not UTF-8 text: {path}")
+        fail_input("file is not UTF-8 text")
 
 
 def parse_json(text: str) -> dict:

@@ -1,0 +1,68 @@
+"""A rejected path is operator input: no scorer echoes it, and exit 2 still ends with Next:."""
+
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CANARY = "private-input-canary-948"
+
+# (script, flag that takes a file or folder)
+CLIS = [
+    ("skills/cold-email/scripts/score_list.py", "--file"),
+    ("skills/cold-email/scripts/score_reply.py", "--batch"),
+    ("skills/founder-brand/scripts/check_setup.py", "--dir"),
+    ("skills/founder-brand/scripts/score_post.py", "--file"),
+    ("skills/gtm-guardrails/skills/gtm-guardrails/scripts/score_guardrails.py", "--file"),
+    ("skills/gtm-leak-check/skills/gtm-leak-check/scripts/check.py", "--html-file"),
+    ("skills/offer-stack/skills/offer-stack/scripts/score_stack.py", "--file"),
+    ("skills/pricing/scripts/decoy_validator.py", "--file"),
+    ("skills/pricing/scripts/pocket_price_waterfall.py", "--file"),
+    ("skills/pricing/scripts/score_anchor.py", "--file"),
+    ("skills/pricing/scripts/wtp_distribution.py", "--file"),
+    ("skills/proof-assets/skills/proof-assets/scripts/score_proof.py", "--file"),
+    ("skills/psp/scripts/score_psp.py", "--file"),
+]
+
+
+def run(script, args):
+    extra = ["--domain", "example.com"] if script.endswith("gtm-leak-check/scripts/check.py") else []
+    return subprocess.run([sys.executable, str(ROOT / script), *extra, *args],
+                          capture_output=True, text=True, timeout=60)
+
+
+class NoPathEcho(unittest.TestCase):
+    def test_rejected_paths_are_not_echoed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / (CANARY + "-folder")
+            folder.mkdir()
+            bad_text = Path(tmp) / (CANARY + "-latin1.json")
+            bad_text.write_bytes(b"\xff\xfe\xfa not utf-8")
+            missing = Path(tmp) / (CANARY + "-missing.json")
+            for script, flag in CLIS:
+                paths = [missing] if flag == "--dir" else [missing, folder, bad_text]
+                if flag == "--html-file":
+                    paths.remove(bad_text)  # a saved page need not be UTF-8; the leak check reads it leniently
+                for path in paths:
+                    with self.subTest(script=script, path=path.name):
+                        result = run(script, [flag, str(path)])
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertNotIn(CANARY, result.stdout + result.stderr)
+                        self.assertNotIn("Traceback", result.stderr)
+                        self.assertTrue(result.stderr.strip().splitlines()[-1].startswith("Next:"), result.stderr)
+
+    def test_guardrails_does_not_echo_a_rejected_server_name(self):
+        script = ROOT / "skills/gtm-guardrails/skills/gtm-guardrails/scripts/score_guardrails.py"
+        for payload in ('{"crm_servers": ["' + CANARY + '!"]}', '{"crm_servers": [{"x": "' + CANARY + '"}]}'):
+            with self.subTest(payload=payload):
+                result = subprocess.run([sys.executable, str(script), "--stdin"], input=payload,
+                                        capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertNotIn(CANARY, result.stdout + result.stderr)
+                self.assertTrue(result.stderr.strip().splitlines()[-1].startswith("Next:"), result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

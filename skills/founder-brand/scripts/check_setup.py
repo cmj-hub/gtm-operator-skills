@@ -99,9 +99,9 @@ def check_config(path: Path) -> dict:
     try:
         data = json.loads(read_text(str(path)))
     except json.JSONDecodeError:
-        fail_input(f"invalid JSON: {path.name}")
+        fail_input("invalid JSON")
     if not isinstance(data, dict):
-        fail_input(f"{path.name} must be a JSON object")
+        fail_input("the file must be a JSON object")
 
     pillars = data.get("pillars") if isinstance(data.get("pillars"), dict) else {}
     topic_counts = {}
@@ -284,7 +284,7 @@ def main() -> int:
 
     root = Path(args.dir)
     if not root.is_dir():
-        fail_input(f"not a folder: {args.dir}")
+        fail_input("not a folder")
     try:
         today = dt.date.fromisoformat(args.today) if args.today else dt.date.today()
     except ValueError:

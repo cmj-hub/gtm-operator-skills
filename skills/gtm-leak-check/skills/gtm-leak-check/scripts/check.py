@@ -146,7 +146,7 @@ def read_bytes(path: str) -> str:
 
     p = Path(path)
     if not p.is_file():
-        fail_input(f"file not found: {path}")
+        fail_input("file not found")
     raw = p.read_bytes()
     if len(raw) > MAX_BYTES:
         raw = raw[:MAX_BYTES]
