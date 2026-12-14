@@ -70,7 +70,8 @@ CONTRACTIONS.update({"can't", "won't", "shan't"})
 QUESTION_WORDS = {"what", "which", "who", "whom", "whose", "why", "where", "when", "how"}
 INSTRUCTION_WORDS = {"describe", "explain", "list", "summarize", "summarise", "outline", "tell",
                      "name", "identify", "give", "provide", "let", "answer", "state"}
-BINARY_MARKER = re.compile(r"\b(?:whether|yes\s*(?:/|or|-or-)\s*no)\b", re.I)
+BINARY_MARKER = re.compile(r"\b(?:whether|yes\s*(?:/|or|-or-)\s*no)\b"
+                           r"|\bif\s+(?:this|that|the|it|its|they|their)\b", re.I)
 ASIDE_WORDS = {"when", "where", "while", "which", "who", "whose"}
 # "Tell me whether ..." asks for a yes or no, not a description.
 BINARY_ASK = re.compile(r"^(?:tell|let|identify|state|answer)\s+(?:me\s+|us\s+)?(?:know\s+)?(?:whether|if)\b")
@@ -78,8 +79,8 @@ BINARY_ASK = re.compile(r"^(?:tell|let|identify|state|answer)\s+(?:me\s+|us\s+)?
 # sells?"). "They" usually means the company, and "tell me whether" is still a yes/no ask, so
 # neither is one; a capability question ("Can this platform tell whether ...") has no person subject.
 DESCRIBE_REQUEST = re.compile(
-    r"^(?:\w+)\s+(?:you|we|i|someone|somebody|anyone|anybody|people|"
-    r"the\s+(?:operator|reader|user|team|analyst))\s+(?:please\s+)?(?:\w+\s+)?"
+    r"^(?:can|could|will|would|may|might)\s+(?:you|we|i|someone|somebody|anyone|anybody|"
+    r"the\s+(?:operator|reader|analyst))\s+(?:please\s+)?(?:\w+\s+)?"
     r"(?:describe|explain|list|summari[sz]e|tell|outline)\b", re.I)
 TERMINAL_OR_NOT = re.compile(r"\s+or\s+not\s*([?.!]?)$", re.I)
 HOSTNAME = re.compile(
@@ -290,7 +291,7 @@ def asks_yes_or_no(text: str) -> bool:
     """A request that still asks for a yes or no: "whether", "yes or no", "tell ... if", or a
     yes/no question after a colon or comma ("Can you tell me: does this company ...?")."""
     text = text.replace("’", "'")
-    if BINARY_MARKER.search(text) or re.search(r"\btell\b.*\bif\b", text, re.I):
+    if BINARY_MARKER.search(text):
         return True
     segments = [re.findall(r"[A-Za-z']+", part.lower()) for part in re.split(r"[,:;]", text)]
     # Only clauses after the request itself count ("Based on its website, can you describe ..." has none).

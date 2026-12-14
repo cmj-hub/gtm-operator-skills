@@ -210,6 +210,10 @@ class Question(unittest.TestCase):
             "Can you tell from its website whether this company accepts deposits?",
             "Can you tell me, based on its website, whether this company accepts deposits?",
             "Can you tell me from its website if this company accepts deposits?",
+            "Does the team summarize customer calls automatically?",
+            "Does the team describe its product as open source?",
+            "Tell me, based on its website, if this company accepts customer deposits.",
+            "Let me know, based on its website, if this company accepts customer deposits.",
         )
         for text in passes:
             with self.subTest(text=text):
@@ -228,6 +232,7 @@ class Question(unittest.TestCase):
             "Please could you explain what this company does?",
             "When it comes to deposits, what does this company offer?",
             "Could you explain, if possible, what this company does?",
+            "Tell me what, if anything, this company sells.",
             "How, if at all, does this company take deposits?",
             "Which, if any, banks does this company own?",
             "Based on its website, what, if anything, does this company sell?",
