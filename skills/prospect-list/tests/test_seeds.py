@@ -464,6 +464,12 @@ class Holdout(unittest.TestCase):
             d["lanes"][0]["inputs"].append(source)
             self.assertTrue(has(d, "held-out seed app.exampleco.de is in the search"), source)
 
+    def test_declared_siblings_are_separate_companies_in_the_leak_check(self):
+        d = json.loads(json.dumps(good()).replace("holdout-two.example", "oak.hants.sch.uk"))
+        d["company_domains"] = ["oak.hants.sch.uk", "elm.hants.sch.uk"]
+        d["lanes"][0]["inputs"].append("elm.hants.sch.uk")
+        self.assertFalse(has(d, "is in the search"))
+
     def test_declared_holdout_on_a_shared_platform_does_not_leak_its_neighbours(self):
         d = json.loads(json.dumps(good()).replace("holdout-two.example", "acme.platform.de"))
         d["shared_hosts"] = ["platform.de"]

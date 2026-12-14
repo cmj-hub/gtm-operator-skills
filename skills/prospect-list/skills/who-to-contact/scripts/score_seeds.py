@@ -433,14 +433,16 @@ def leaks(texts: list[str], holdout: list[str], names: dict, bounds: Boundaries)
     held = Companies(bounds)
     for domain in holdout:
         held.add(domain)
-    # a declared company domain (app.acme.de) still shares its company with its base domain and
-    # siblings (acme.de, www.acme.de), unless the base is a shared platform
+    # a declared company domain (app.acme.de) still shares its company with its parent and
+    # siblings (acme.de, www.acme.de), unless the parent is a shared platform or the operator
+    # declared a sibling too (then the parent is a namespace of separate companies)
     family = {}
     for domain in holdout:
         if domain in bounds.declared:
-            labels = domain.split(".")
-            base = ".".join(labels[-3:] if ".".join(labels[-2:]) in COUNTRY_SUFFIXES else labels[-2:])
-            if base != domain and not any(base == s or base.endswith("." + s) for s in bounds.shared):
+            base = domain.split(".", 1)[1]
+            if ("." in base and base not in COUNTRY_SUFFIXES
+                    and not any(base == s or base.endswith("." + s) for s in bounds.shared)
+                    and not any(o != domain and o.endswith("." + base) for o in bounds.declared)):
                 family[domain] = base
     out: list[str] = []
     for value in (r for t in texts for r in readings(t)):
