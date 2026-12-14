@@ -249,6 +249,38 @@ class Holdout(unittest.TestCase):
         d["lanes"][2]["inputs"] = ["tidal-clinics lookalikes"]
         self.assertTrue(has(d, "held-out seed holdout-two.example is in the search"))
 
+    def test_unicode_equivalent_holdout_names_and_aliases_leak(self):
+        spellings = (
+            ("Caf\u00e9 Noir", "Cafe\u0301 Noir"),
+            ("Cafe\u0301 Noir", "Caf\u00e9 Noir"),
+            ("Cafe Noir", "\uff23\uff41\uff46\uff45 \uff2e\uff4f\uff49\uff52"),
+            ("\uff23\uff41\uff46\uff45 \uff2e\uff4f\uff49\uff52", "Cafe Noir"),
+            ("Stra\u00dfe Noir", "STRASSE NOIR"),
+            ("STRASSE NOIR", "Stra\u00dfe Noir"),
+        )
+        for held_name, searched_name in spellings:
+            for seed_field in ("name", "aliases"):
+                for lane_field in ("searched", "inputs"):
+                    with self.subTest(held_name=held_name, searched_name=searched_name,
+                                      seed_field=seed_field, lane_field=lane_field):
+                        d = good()
+                        d["seeds"][-1][seed_field] = [held_name] if seed_field == "aliases" else held_name
+                        query = f"companies like {searched_name}"
+                        d["lanes"][0][lane_field] = [query] if lane_field == "inputs" else query
+                        r = score(d)
+                        self.assertEqual(r.returncode, 1, r.stdout)
+                        self.assertIn("held-out seed holdout-two.example is in the search of lane lane-title", r.stdout)
+
+    def test_unicode_holdout_name_does_not_flag_unrelated_text(self):
+        for name in ("Caf\u00e9 Noir", "Cafe\u0301 Noir", "\uff23\uff41\uff46\uff45 \uff2e\uff4f\uff49\uff52", "Stra\u00dfe Noir"):
+            for seed_field in ("name", "aliases"):
+                with self.subTest(name=name, seed_field=seed_field):
+                    d = good()
+                    d["seeds"][-1][seed_field] = [name] if seed_field == "aliases" else name
+                    r = score(d)
+                    self.assertEqual(r.returncode, 0, r.stdout)
+                    self.assertNotIn("is in the search", r.stdout)
+
     def test_holdout_needs_a_name(self):
         for blank in (None, "", "  "):
             d = good()

@@ -238,13 +238,14 @@ def words(value: str) -> int:
 
 
 def plain(value: str) -> str:
-    """Lowercase words separated by single spaces, for name matching."""
-    return " ".join(re.sub(r"[\W_]+", " ", value.lower()).split())
+    """NFKC-normalized, case-folded words separated by single spaces, for name matching."""
+    value = unicodedata.normalize("NFKC", value).casefold()
+    return " ".join(re.sub(r"[\W_]+", " ", value).split())
 
 
 def compact(value: str) -> str:
-    """Lowercase letters and digits only, so "Holdout One", "holdout-one" and "HoldoutOne" match."""
-    return re.sub(r"[^\w]+|_", "", value.lower())
+    """Normalized name words joined, so "Holdout One", "holdout-one" and "HoldoutOne" match."""
+    return "".join(plain(value).split())
 
 
 def percent(share: float) -> str:
