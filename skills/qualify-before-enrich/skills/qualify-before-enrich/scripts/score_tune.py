@@ -76,7 +76,7 @@ BINARY_MARKER = re.compile(r"\b(?:whether|yes\s*(?:/|or|-or-)\s*no)\b"
                            r"|\b(?:tell|know|ask|check|confirm|say)\b[^?.;:]*?\bif\s+"
                            r"(?!(?:possible|so|any|anything|needed|necessary|applicable|relevant|known|available|at)\b)\w",
                            re.I)
-ASIDE_WORDS = {"when", "where", "while", "which", "who", "whose"}
+ASIDE_WORDS = {"when", "where", "while"}
 # "Tell me whether ..." asks for a yes or no, not a description.
 BINARY_ASK = re.compile(r"^(?:tell|let|identify|state|answer)\s+(?:me\s+|us\s+)?(?:know\s+)?(?:whether|if)\b")
 # A describe-request asks a person to describe the company ("Can you describe what this company
@@ -85,7 +85,7 @@ BINARY_ASK = re.compile(r"^(?:tell|let|identify|state|answer)\s+(?:me\s+|us\s+)?
 DESCRIBE_REQUEST = re.compile(
     r"^(?:can|could|will|would|may|might)\s+(?:you|we|i|someone|somebody|anyone|anybody|"
     r"the\s+(?:operator|reader|analyst))\s+(?:please\s+)?(?:\w+\s+)?"
-    r"(?:describe|explain|list|summari[sz]e|tell|outline|give|provide)\b", re.I)
+    r"(?:describe|explain|list|summari[sz]e|tell|outline|give|provide|name|identify)\b", re.I)
 TERMINAL_OR_NOT = re.compile(r"\s+or\s+not\s*([?.!]?)$", re.I)
 HOSTNAME = re.compile(
     r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
@@ -263,7 +263,7 @@ def question_clause(text: str) -> tuple:
             words = words[1:]
         return words
 
-    binary = bool(BINARY_MARKER.search(text))
+    binary = binary_ask(text, BINARY_MARKER)
 
     def own(words):
         if words[0] in OPENERS | CONTRACTIONS or BINARY_ASK.match(" ".join(words)):
@@ -288,7 +288,9 @@ def question_clause(text: str) -> tuple:
             later = any(own(w) == "yes/no" for w, _ in clauses[index + 1:])
             # a lead-in before a colon ("What I need to know is: does ...") is context too
             lead_in = ":" in text and segment == words_of(text.split(":", 1)[0])
-            if later and (kind == "instruction" or lead_in or (words[0] in ASIDE_WORDS and len(segment) > 1)):
+            if later and (kind == "instruction" or lead_in or (len(segment) > 1 and (words[0] in ASIDE_WORDS
+                                         # a relative clause mid-sentence (", which may be outdated,")
+                                         or (index > 0 and words[0] in {"which", "who", "whose"})))):
                 continue
             return "open", " ".join(words)
     return "undecided", text
@@ -300,14 +302,29 @@ EXPLICIT_BINARY = re.compile(r"\b(?:whether|yes\s*(?:/|or|-or-)\s*no)\b"
                              re.I)
 
 
+# Words that make a "whether" part of an open or describe request ("explain how it decides whether").
+EMBEDDING_WORDS = re.compile(r"\b(?:what|how|which|why|where|who|whom|whose|when|describe|explain|list|"
+                             r"summari[sz]e|outline)\b", re.I)
+
+
+def binary_ask(text: str, marker: "re.Pattern") -> bool:
+    """A yes/no marker that is the request itself: no question word or describe verb before it in
+    its own clause ("Tell me, based on its website, if ..." counts; "explain how ... whether" does not)."""
+    for match in marker.finditer(text):
+        clause = re.split(r"[,:;]", text[:match.start()])[-1]
+        if not EMBEDDING_WORDS.search(clause):
+            return True
+    return False
+
+
 def asks_yes_or_no(text: str, explicit: bool = False) -> bool:
     """A request that still asks for a yes or no: "whether", "yes or no", "tell ... if", or a
     yes/no question after a colon or comma ("Can you tell me: does this company ...?")."""
     text = text.replace("’", "'")
-    if (EXPLICIT_BINARY if explicit else BINARY_MARKER).search(text):
+    if binary_ask(text, EXPLICIT_BINARY if explicit else BINARY_MARKER):
         return True
     # "Would you describe this company as a bank?" asks for a category, like "classify ... as".
-    if re.search(r"\bdescribe\s+(?!(?:what|how|why|where|who|which|when)\b)[^?,:;]*?\bas\b", text, re.I):
+    if re.search(r"\bdescribe\s+(?!(?:what|how|why|where|who|which|when)\b)[^?,:;]*?\bas\b(?!\s+(?:of|at|well|to|for|if|though|soon|long|far)\b)", text, re.I):
         return True
     segments = [re.findall(r"[A-Za-z']+", part.lower()) for part in re.split(r"[,:;]", text)]
     segments = [words[1:] if words[:1] == ["please"] else words for words in segments]
