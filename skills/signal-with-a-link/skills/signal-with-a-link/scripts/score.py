@@ -56,8 +56,18 @@ URL_RE = re.compile(r"^https?://", re.IGNORECASE)
 DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 
 
+class InputParser(argparse.ArgumentParser):
+    """Reject usage errors without echoing the supplied arguments."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(2, "error: invalid arguments; see --help\n"
+                     "Next: fix the input to match the mode doc, then run this again.\n")
+
+
 def fail_input(message: str) -> None:
     print(f"error: {message}", file=sys.stderr)
+    print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
     raise SystemExit(2)
 
 
@@ -241,7 +251,7 @@ def parse_as_of(value: str | None) -> date:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
+    parser = InputParser(
         description="Score a dated, linkable buying signal.",
         epilog=EXAMPLE,
         formatter_class=argparse.RawDescriptionHelpFormatter,

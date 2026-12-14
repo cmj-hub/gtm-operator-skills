@@ -87,8 +87,18 @@ def fix_for(problem: str) -> str:
     return "fix this field"
 
 
+class InputParser(argparse.ArgumentParser):
+    """Reject usage errors without echoing the supplied arguments."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(2, "error: invalid arguments; see --help\n"
+                     "Next: fix the input to match the mode doc, then run this again.\n")
+
+
 def fail_input(message: str) -> None:
     print(f"error: {message}", file=sys.stderr)
+    print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
     raise SystemExit(2)
 
 
@@ -253,7 +263,7 @@ def score(data: dict) -> dict:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
+    parser = InputParser(
         description="Score a page draft: one https URL, one offer, one action. Refuses a sitemap.",
         epilog=EXAMPLE,
         formatter_class=argparse.RawDescriptionHelpFormatter,

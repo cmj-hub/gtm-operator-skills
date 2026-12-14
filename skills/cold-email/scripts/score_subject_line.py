@@ -41,8 +41,18 @@ from spam_word_lint import load_draft_file, phrase_pattern, shouty_caps  # noqa:
 MAX_INPUT_BYTES = 2_000_000
 
 
+class InputParser(argparse.ArgumentParser):
+    """Reject usage errors without echoing the supplied arguments."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(2, "error: invalid arguments; see --help\n"
+                     "Next: fix the input to match the mode doc, then run this again.\n")
+
+
 def fail_input(message: str) -> None:
     print(f"error: {message}", file=sys.stderr)
+    print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
     raise SystemExit(2)
 
 
@@ -298,7 +308,7 @@ def format_text(s: SubjectScore) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
+    parser = InputParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="example: python3 scripts/score_subject_line.py --file examples/t1.email.md --framework pain   # exit 0",
@@ -344,6 +354,7 @@ def main() -> int:
 
     if not subject:
         print("No subject. Use --subject, --file, or --stdin.", file=sys.stderr)
+        print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
         return 2
 
     result = score_subject(subject, framework)

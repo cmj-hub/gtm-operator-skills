@@ -1,5 +1,7 @@
 # Changelog
 
+- Bad-input scorer errors, including CLI usage errors, end stderr with a `Next:` line.
+
 ## 0.4.0 — 2026-10-04
 
 - The draft lives at `gtm/list.json` (the suite's shared work folder), not a scratch `draft.json`.

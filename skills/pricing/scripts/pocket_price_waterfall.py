@@ -64,8 +64,18 @@ def read_stdin_text() -> str:
         fail_input("input is not UTF-8 text")
 
 
+class InputParser(argparse.ArgumentParser):
+    """Reject usage errors without echoing the supplied arguments."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(2, "error: invalid arguments; see --help\n"
+                     "Next: fix the input to match the mode doc, then run this again.\n")
+
+
 def fail_input(message: str) -> None:
     print(f"error: {message}", file=sys.stderr)
+    print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
     raise SystemExit(2)
 
 
@@ -243,7 +253,7 @@ def summary_lines(cohort: dict) -> list:
 
 
 def main():
-    p = argparse.ArgumentParser(
+    p = InputParser(
         description="Pocket-price waterfall calculator",
         epilog=EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,

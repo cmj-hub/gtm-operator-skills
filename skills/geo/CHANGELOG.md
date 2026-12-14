@@ -1,5 +1,7 @@
 # Changelog
 
+- Bad-input scorer errors, including CLI usage errors, end stderr with a `Next:` line.
+
 ## 0.7.0 — 2026-10-05
 
 The scorer now checks evidence, not wording. A pass still means the record is complete and consistent, not that the page is indexed or cited; the README and skill say so.

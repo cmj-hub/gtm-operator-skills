@@ -31,7 +31,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from score_post import clean_phrase, fail_input, read_text  # noqa: E402
+from score_post import InputParser, clean_phrase, fail_input, read_text  # noqa: E402
 
 PILLARS = ["pillar", "proof", "process", "person"]
 SETUP = "/founder-brand:founder-brand setup"
@@ -269,7 +269,7 @@ def format_text(s: dict) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
+    parser = InputParser(
         description="Check founder-brand setup and this week's queue. Exit 0 ready, 1 setup incomplete, 2 bad input.",
         epilog="example: python3 scripts/check_setup.py --dir .   # run in your project folder",
         formatter_class=argparse.RawDescriptionHelpFormatter,

@@ -126,8 +126,18 @@ class PageParser(HTMLParser):
                 self.links.append((text, self._current_href))
 
 
+class InputParser(argparse.ArgumentParser):
+    """Reject usage errors without echoing the supplied arguments."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(2, "error: invalid arguments; see --help\n"
+                     "Next: fix the input to match the mode doc, then run this again.\n")
+
+
 def fail_input(message: str) -> None:
     print(f"error: {message}", file=sys.stderr)
+    print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
     raise SystemExit(2)
 
 
@@ -585,7 +595,7 @@ def fetch_domain(domain: str) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Print three GTM gaps from public pages.")
+    parser = InputParser(description="Print three GTM gaps from public pages.")
     parser.add_argument("--domain", help="example.com")
     parser.add_argument("--html-file", help="offline homepage HTML")
     parser.add_argument("--page-url", help="URL to cite as the homepage source")

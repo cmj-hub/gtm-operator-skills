@@ -1,5 +1,7 @@
 # Changelog
 
+- Bad-input scorer errors, including CLI usage errors, end stderr with a `Next:` line.
+
 ## 0.1.1 — Unreleased
 
 - Bump the installed plugin cache version so existing users can receive this correction.

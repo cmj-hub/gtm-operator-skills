@@ -45,8 +45,18 @@ from typing import List, Optional
 MAX_INPUT_BYTES = 2_000_000
 
 
+class InputParser(argparse.ArgumentParser):
+    """Reject usage errors without echoing the supplied arguments."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(2, "error: invalid arguments; see --help\n"
+                     "Next: fix the input to match the mode doc, then run this again.\n")
+
+
 def fail_input(message: str) -> None:
     print(f"error: {message}", file=sys.stderr)
+    print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
     raise SystemExit(2)
 
 
@@ -577,7 +587,7 @@ def strip_frontmatter(text: str) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
+    parser = InputParser(
         description="Score a founder post 0-100. Exit 0 ship, 1 rewrite or blocked, 2 bad input.",
         epilog="example: python3 scripts/score_post.py --file examples/proof.good.md --soul SOUL.md",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -619,6 +629,7 @@ def main() -> int:
 
     if not post:
         print("--post, --file, or --stdin required.", file=sys.stderr)
+        print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
         return 2
 
     result = score_post(post, used, refused, args.min_score, network, networks)

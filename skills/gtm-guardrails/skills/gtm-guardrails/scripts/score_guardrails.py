@@ -75,8 +75,18 @@ CARD_FIELDS = ("action", "record", "field", "before", "after", "source", "undo")
 SERVER_RE = re.compile(r"^[A-Za-z0-9_.\- ]+$")
 
 
+class InputParser(argparse.ArgumentParser):
+    """Reject usage errors without echoing the supplied arguments."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(2, "error: invalid arguments; see --help\n"
+                     "Next: fix the input to match the mode doc, then run this again.\n")
+
+
 def fail_input(message: str) -> None:
     print(f"error: {message}", file=sys.stderr)
+    print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
     raise SystemExit(2)
 
 
@@ -321,7 +331,7 @@ def score(data: dict) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
+    parser = InputParser(
         prog="score_guardrails",
         description="Score a CRM-connected agent's permissions and approval cards.",
         epilog="Example: python3 scripts/score_guardrails.py --file examples/guardrails-good.json",

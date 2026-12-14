@@ -35,8 +35,18 @@ from typing import List, Dict, Tuple, Optional, Iterable
 MAX_INPUT_BYTES = 2_000_000
 
 
+class InputParser(argparse.ArgumentParser):
+    """Reject usage errors without echoing the supplied arguments."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(2, "error: invalid arguments; see --help\n"
+                     "Next: fix the input to match the mode doc, then run this again.\n")
+
+
 def fail_input(message: str) -> None:
     print(f"error: {message}", file=sys.stderr)
+    print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
     raise SystemExit(2)
 
 
@@ -388,7 +398,7 @@ def iter_batch(path: str) -> Iterable[Tuple[Optional[str], ReplyScore]]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
+    parser = InputParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="example: python3 scripts/score_reply.py --file examples/replies.jsonl   # exit 0, one row per reply",
@@ -425,6 +435,7 @@ def main() -> int:
     as_json = args.json or args.format == "json"
     if args.batch and args.stdin:
         print("error: pass --file or --stdin, not both", file=sys.stderr)
+        print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
         return 2
     if args.batch:
         results = []
@@ -460,6 +471,7 @@ def main() -> int:
 
     if not body:
         print("No body provided. Use --body, --stdin, or --file.", file=sys.stderr)
+        print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
         return 2
 
     result = classify(body, mins)
