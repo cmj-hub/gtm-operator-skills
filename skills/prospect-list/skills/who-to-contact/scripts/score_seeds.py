@@ -438,12 +438,18 @@ def leaks(texts: list[str], holdout: list[str], names: dict, bounds: Boundaries)
     # declared a sibling too (then the parent is a namespace of separate companies)
     family = {}
     for domain in holdout:
-        if domain in bounds.declared:
-            base = domain.split(".", 1)[1]
-            if ("." in base and base not in COUNTRY_SUFFIXES
-                    and not any(base == s or base.endswith("." + s) for s in bounds.shared)
-                    and not any(o != domain and o.endswith("." + base) for o in bounds.declared)):
-                family[domain] = base
+        if domain not in bounds.declared:
+            continue
+        base = domain
+        while "." in base.split(".", 1)[1]:  # walk up while the parent still has two labels
+            parent = base.split(".", 1)[1]
+            if (parent in COUNTRY_SUFFIXES
+                    or any(parent == s or parent.endswith("." + s) for s in bounds.shared)
+                    or any(o != domain and o.endswith("." + parent) for o in bounds.declared)):
+                break
+            base = parent
+        if base != domain:
+            family[domain] = base
     out: list[str] = []
     for value in (r for t in texts for r in readings(t)):
         hosts = HOST_IN_TEXT.findall(value.lower())
