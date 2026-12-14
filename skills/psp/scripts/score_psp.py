@@ -672,6 +672,8 @@ def main() -> int:
             return 2
     persona = False
     hygiene: List[tuple] = []
+    if args.stdin and args.file:
+        fail_input("use --file or --stdin, not both")
     if args.stdin:
         leaf = parse_json(read_stdin_text())
         persona = persona_costume(leaf)

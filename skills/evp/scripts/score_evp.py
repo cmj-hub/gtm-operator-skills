@@ -436,6 +436,8 @@ def main() -> int:
     args = parser.parse_args()
 
     props: List[str] = []
+    if args.stdin and args.file:
+        fail_input("use --file or --stdin, not both")
     if args.stdin:
         data = parse_json(read_stdin_text())
         props = prop_list(data)

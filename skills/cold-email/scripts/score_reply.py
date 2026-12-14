@@ -376,6 +376,9 @@ def format_json(result: ReplyScore) -> str:
     return json.dumps(dict(asdict(result), next=next_step(result)), indent=2)
 
 
+SKIPPED: List[int] = []  # batch lines that could not be read
+
+
 def iter_batch(path: str) -> Iterable[Tuple[Optional[str], ReplyScore]]:
     """Yield (line_id, ReplyScore) for each line in a JSONL file."""
     text = read_text(path)
@@ -387,9 +390,11 @@ def iter_batch(path: str) -> Iterable[Tuple[Optional[str], ReplyScore]]:
             obj = json.loads(line)
         except json.JSONDecodeError:
             print(f"line {idx}: bad JSON", file=sys.stderr)
+            SKIPPED.append(idx)
             continue
         if not isinstance(obj, dict):
             print(f"line {idx}: JSON must be an object", file=sys.stderr)
+            SKIPPED.append(idx)
             continue
         body = _as_text(obj.get("body", ""))
         mins = _as_minutes(obj.get("minutes_since_send"))
@@ -441,6 +446,8 @@ def main() -> int:
         results = []
         for label, score in iter_batch(args.batch):
             results.append({"id": label, **asdict(score), "next": next_step(score)})
+        if SKIPPED and not results:
+            fail_input("no line of the batch could be read")
         if as_json:
             print(json.dumps(results, indent=2))
         else:
@@ -459,6 +466,8 @@ def main() -> int:
                 print(f"  {i}. {r['next'][len('Next: '):]}")
             print("")
             print("Next: route each reply as listed above.")
+        if SKIPPED:
+            print(f"Next: fix the {len(SKIPPED)} skipped line(s) and score them again.", file=sys.stderr)
         return 0
 
     if args.stdin:

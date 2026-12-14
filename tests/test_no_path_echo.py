@@ -117,6 +117,38 @@ class NoPathEcho(unittest.TestCase):
                     self.assertTrue((result.stderr or result.stdout).strip().splitlines()[-1].startswith("Next:"),
                                     result.stdout + result.stderr)
 
+    def test_malformed_reply_batch_lines_are_bad_input(self):
+        script = ROOT / "skills/cold-email/scripts/score_reply.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            for body in ('{"' + CANARY + '":\n', '["' + CANARY + '"]\n', '{"' + CANARY + '":\n[]\n'):
+                with self.subTest(body=body):
+                    batch = Path(tmp) / "replies.jsonl"
+                    batch.write_text(body)
+                    result = run(str(script.relative_to(ROOT)), ["--batch", str(batch)])
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertNotIn(CANARY, result.stdout + result.stderr)
+                    self.assertTrue(result.stderr.strip().splitlines()[-1].startswith("Next:"), result.stderr)
+
+    def test_reply_batch_with_some_bad_lines_scores_the_rest(self):
+        script = "skills/cold-email/scripts/score_reply.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            batch = Path(tmp) / "replies.jsonl"
+            batch.write_text('{"body": "sounds good"}\n{"' + CANARY + '":\n')
+            result = run(script, ["--batch", str(batch)])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("1 replies", result.stdout)
+            self.assertNotIn(CANARY, result.stdout + result.stderr)
+            self.assertTrue(result.stderr.strip().splitlines()[-1].startswith("Next:"), result.stderr)
+
+    def test_file_and_stdin_together_are_bad_input(self):
+        for script in ("skills/evp/scripts/score_evp.py", "skills/psp/scripts/score_psp.py"):
+            with self.subTest(script=script):
+                result = subprocess.run([sys.executable, str(ROOT / script), "--stdin", "--file", CANARY + "-missing.json"],
+                                        input="{}", capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertNotIn(CANARY, result.stdout + result.stderr)
+                self.assertTrue(result.stderr.strip().splitlines()[-1].startswith("Next:"), result.stderr)
+
     def test_guardrails_does_not_echo_a_rejected_server_name(self):
         script = ROOT / "skills/gtm-guardrails/skills/gtm-guardrails/scripts/score_guardrails.py"
         for payload in ('{"crm_servers": ["' + CANARY + '!"]}', '{"crm_servers": [{"x": "' + CANARY + '"}]}'):
