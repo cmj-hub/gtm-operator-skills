@@ -1,5 +1,7 @@
 ---
-type: tool
+type: tool_used
+tool: Skill
+input_match: '"skill"\s*:\s*"(?:[\w-]+:)?cold-email"'
 ---
 
-Skill tool called with `cold-email:cold-email` and test mode read.
+The cold-email skill fired.
