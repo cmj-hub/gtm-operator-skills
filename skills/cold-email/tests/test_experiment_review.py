@@ -34,6 +34,12 @@ class Review50(unittest.TestCase):
             self.assertEqual(result.returncode, 2, result.stderr)
             self.assertNotIn('Traceback', result.stderr)
 
+    def test_oversized_json_integers_are_bad_input(self):
+        for values in [dict(baseline_rate=10**400), dict(lift=10**400)]:
+            result = run(['--stdin'], json.dumps(card(**values)))
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertNotIn('Traceback', result.stderr)
+
     def test_drop_is_not_control_superiority_and_ignores_observed_direction(self):
         for positives in (79, 80, 81):
             result = exp.check(card(conclusion='drop variant / retain control',

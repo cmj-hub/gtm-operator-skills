@@ -210,7 +210,10 @@ def reject_constant(name):
 def proportion(value, label: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         fail_input(f"{label} must be a proportion between 0 and 1")
-    rate = float(value)
+    try:
+        rate = float(value)
+    except OverflowError:
+        fail_input(f"{label} must be a proportion between 0 and 1")
     if not math.isfinite(rate) or rate <= 0.0 or rate >= 1.0:
         fail_input(f"{label} must be a proportion between 0 and 1")
     return rate
@@ -222,7 +225,10 @@ def relative_lift(data: dict) -> float:
     value = data.get("lift")
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         fail_input("lift must be a number")
-    lift = float(value)
+    try:
+        lift = float(value)
+    except OverflowError:
+        fail_input("lift must be greater than 0 and at most 20")
     if not math.isfinite(lift) or lift <= 0.0 or lift > MAX_LIFT:
         fail_input("lift must be greater than 0 and at most 20")
     return lift
