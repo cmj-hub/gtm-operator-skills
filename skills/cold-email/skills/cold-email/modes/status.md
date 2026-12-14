@@ -42,7 +42,7 @@ Map state to the next step. Name the command, not the internals:
 | `!has_send_list` | "Pick who to contact with `/prospect-list:who-to-contact`, or save your list as `gtm/send-list.csv` and run `/cold-email:cold-email list`." |
 | `!has_letter` | `/cold-email:cold-email write` (or `sequence` for all four touches) |
 | `has_letter AND !has_replies` | "First touch drafted. Send it from your own tool; paste replies or save them to `gtm/replies.jsonl`, then `/cold-email:cold-email reply`." |
-| `has_replies` | `/cold-email:cold-email rhythm` for this week's queue; `/cold-email:cold-email audit` once a quarter. A reply that opts in moves to `/email-sequence:lifecycle-email`. |
+| `has_replies` | `/cold-email:cold-email rhythm` for this week's queue (`fleet` on Monday when sending from more than one domain, `test` on Friday); `/cold-email:cold-email audit` once a quarter. A reply that opts in moves to `/email-sequence:lifecycle-email`. |
 
 ## Welcome flow
 
