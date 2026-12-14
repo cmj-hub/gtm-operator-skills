@@ -93,6 +93,30 @@ class NoPathEcho(unittest.TestCase):
                 self.assertNotIn("Traceback", result.stderr)
                 self.assertTrue(result.stderr.strip().splitlines()[-1].startswith("Next:"), result.stderr)
 
+    def test_malformed_urls_are_refused_without_a_traceback(self):
+        import json
+        cases = [
+            ("skills/landing-page/scripts/score.py", "skills/landing-page/examples/page-good.json", ["url"]),
+            ("skills/signal-with-a-link/skills/signal-with-a-link/scripts/score.py",
+             "skills/signal-with-a-link/skills/signal-with-a-link/examples/signal-good.json", ["url"]),
+            ("skills/geo/scripts/score.py", "skills/geo/examples/findability-good.json", ["indexability_pass", "url"]),
+        ]
+        for script, example, keys in cases:
+            for url in ("https://" + CANARY + ".example\uff1a443/", "https://[" + CANARY + ".example/"):
+                with self.subTest(script=script, url=url):
+                    data = json.loads((ROOT / example).read_text())
+                    target = data
+                    for key in keys[:-1]:
+                        target = target[key]
+                    target[keys[-1]] = url
+                    result = subprocess.run([sys.executable, str(ROOT / script), "--stdin"], input=json.dumps(data),
+                                            capture_output=True, text=True, timeout=60, cwd=str(ROOT / example).rsplit("/examples/", 1)[0])
+                    self.assertIn(result.returncode, (1, 2), result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertNotIn(CANARY, result.stdout + result.stderr)
+                    self.assertTrue((result.stderr or result.stdout).strip().splitlines()[-1].startswith("Next:"),
+                                    result.stdout + result.stderr)
+
     def test_guardrails_does_not_echo_a_rejected_server_name(self):
         script = ROOT / "skills/gtm-guardrails/skills/gtm-guardrails/scripts/score_guardrails.py"
         for payload in ('{"crm_servers": ["' + CANARY + '!"]}', '{"crm_servers": [{"x": "' + CANARY + '"}]}'):

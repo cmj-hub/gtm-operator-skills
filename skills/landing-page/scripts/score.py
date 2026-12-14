@@ -161,7 +161,10 @@ def is_sitemap(data: dict) -> bool:
     if isinstance(data.get("url"), list):
         return True
     url = nonempty_text(data.get("url")).lower()
-    path = urlsplit(url).path if url else ""
+    try:
+        path = urlsplit(url).path if url else ""
+    except ValueError:  # an unreadable URL; check_url refuses it
+        path = ""
     if "sitemap" in url or path.endswith(".xml"):
         return True
     return False
@@ -181,10 +184,14 @@ def check_url(raw: object) -> list[str]:
         return ["url is missing"]
     if any(ch.isspace() for ch in url) or url.count("://") > 1:
         return ["url holds more than one address"]
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname
+    except ValueError:
+        return ["url is not a valid address"]
     if parts.scheme != "https":
         return ["url is not https"]
-    if not parts.hostname or "." not in parts.hostname:
+    if not host or "." not in host:
         return ["url has no host"]
     return []
 

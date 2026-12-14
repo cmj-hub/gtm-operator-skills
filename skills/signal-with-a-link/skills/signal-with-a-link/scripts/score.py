@@ -138,7 +138,11 @@ def parse_iso_date(value: str) -> date | None:
 def url_ok(url: str) -> bool:
     if not URL_RE.match(url):
         return False
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(url)
+        parsed.hostname, parsed.port  # an unreadable host or port raises here
+    except ValueError:
+        return False
     if parsed.scheme not in ("http", "https"):
         return False
     if not parsed.netloc or "." not in parsed.netloc:

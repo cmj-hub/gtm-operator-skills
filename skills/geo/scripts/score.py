@@ -242,7 +242,11 @@ def parse_date(text: object) -> dt.date | None:
 def is_url(text: object) -> bool:
     if not isinstance(text, str):
         return False
-    parsed = urlparse(text.strip())
+    try:
+        parsed = urlparse(text.strip())
+        parsed.hostname, parsed.port  # an unreadable host or port raises here
+    except ValueError:
+        return False
     return parsed.scheme in ("http", "https") and bool(parsed.netloc)
 
 
