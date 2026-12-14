@@ -147,7 +147,10 @@ def read_bytes(path: str) -> str:
     p = Path(path)
     if not p.is_file():
         fail_input("file not found")
-    raw = p.read_bytes()
+    try:
+        raw = p.read_bytes()
+    except OSError:
+        fail_input("cannot read file")
     if len(raw) > MAX_BYTES:
         raw = raw[:MAX_BYTES]
     return raw.decode("utf-8", errors="replace")
@@ -237,7 +240,7 @@ def fetch(url: str, *, required: bool = True) -> tuple[int, str]:
                     err.close()
     except (URLError, TimeoutError, ValueError, OSError) as err:
         if required:
-            fail_input(f"fetch failed: {url} ({err})")
+            fail_input("fetch failed: check the domain and your connection")
         return 0, ""
     if len(raw) > MAX_BYTES:
         raw = raw[:MAX_BYTES]
@@ -558,7 +561,7 @@ def fetch_domain(domain: str) -> dict:
         status, html = fetch(alt)
         page_url = alt
     if status >= 400:
-        fail_input(f"homepage returned {status} for {page_url}")
+        fail_input(f"homepage returned HTTP {status}")
     origin = origin_from(page_url)
     robots_url = urljoin(origin, "/robots.txt")
     llms_url = urljoin(origin, "/llms.txt")

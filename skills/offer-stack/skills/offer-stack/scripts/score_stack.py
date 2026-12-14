@@ -92,9 +92,13 @@ def read_payload(args: argparse.Namespace) -> dict:
         path = Path(args.file)
         if not path.is_file():
             fail_input("file not found")
-        if path.stat().st_size > MAX_INPUT_BYTES:
+        try:
+            too_large = path.stat().st_size > MAX_INPUT_BYTES
+            raw = b"" if too_large else path.read_bytes()
+        except OSError:
+            fail_input("cannot read file")
+        if too_large:
             fail_input("file is too large")
-        raw = path.read_bytes()
     if len(raw) > MAX_INPUT_BYTES:
         fail_input("input is too large")
     if raw.startswith(b"\xef\xbb\xbf"):

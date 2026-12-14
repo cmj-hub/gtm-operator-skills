@@ -1,5 +1,6 @@
 """A rejected path is operator input: no scorer echoes it, and exit 2 still ends with Next:."""
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -52,6 +53,33 @@ class NoPathEcho(unittest.TestCase):
                         self.assertNotIn(CANARY, result.stdout + result.stderr)
                         self.assertNotIn("Traceback", result.stderr)
                         self.assertTrue(result.stderr.strip().splitlines()[-1].startswith("Next:"), result.stderr)
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root can read any file")
+    def test_unreadable_files_are_bad_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            locked = Path(tmp) / (CANARY + "-locked.json")
+            locked.write_text("{}")
+            locked.chmod(0)
+            try:
+                for script, flag in CLIS:
+                    if flag == "--dir":
+                        continue
+                    with self.subTest(script=script):
+                        result = run(script, [flag, str(locked)])
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertNotIn(CANARY, result.stdout + result.stderr)
+                        self.assertNotIn("Traceback", result.stderr)
+                        self.assertTrue(result.stderr.strip().splitlines()[-1].startswith("Next:"), result.stderr)
+            finally:
+                locked.chmod(0o600)
+
+    def test_leak_check_does_not_echo_a_bad_domain(self):
+        script = ROOT / "skills/gtm-leak-check/skills/gtm-leak-check/scripts/check.py"
+        result = subprocess.run([sys.executable, str(script), "--domain", CANARY + ".invalid:bad"],
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertNotIn(CANARY, result.stdout + result.stderr)
+        self.assertTrue(result.stderr.strip().splitlines()[-1].startswith("Next:"), result.stderr)
 
     def test_guardrails_does_not_echo_a_rejected_server_name(self):
         script = ROOT / "skills/gtm-guardrails/skills/gtm-guardrails/scripts/score_guardrails.py"
