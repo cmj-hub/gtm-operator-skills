@@ -462,14 +462,23 @@ class Holdout(unittest.TestCase):
             d = json.loads(json.dumps(good()).replace("holdout-two.example", "app.exampleco.de"))
             d["company_domains"] = ["app.exampleco.de"]
             d["lanes"][0]["inputs"].append(source)
-            self.assertTrue(has(d, "held-out seed app.exampleco.de is in the search"), source)
+            self.assertTrue(has(d, "may be the company of held-out seed app.exampleco.de"), source)
+            self.assertFalse(result(d)["ok"])
 
     def test_deep_declared_holdout_leaks_through_its_company_domain(self):
         for source in ("https://www.NWB.de/about", "sales.nwb.de", "api.eu.nwb.de"):
             d = json.loads(json.dumps(good()).replace("holdout-two.example", "app.eu.nwb.de"))
             d["company_domains"] = ["app.eu.nwb.de"]
             d["lanes"][0]["inputs"].append(source)
-            self.assertTrue(has(d, "held-out seed app.eu.nwb.de is in the search"), source)
+            self.assertTrue(has(d, "may be the company of held-out seed app.eu.nwb.de"), source)
+
+    def test_undeclared_neighbour_of_a_declared_holdout_asks_which_company(self):
+        d = json.loads(json.dumps(good()).replace("holdout-two.example", "oak.hants.sch.uk"))
+        d["company_domains"] = ["oak.hants.sch.uk"]
+        d["lanes"][0]["inputs"].append("companies like https://elm.hants.sch.uk/")
+        self.assertTrue(has(d, "may be the company of held-out seed oak.hants.sch.uk"))
+        self.assertTrue(has(d, "if elm.hants.sch.uk is a separate company, add it to company_domains"))
+        self.assertFalse(has(d, "is in the search"))
 
     def test_declared_siblings_are_separate_companies_in_the_leak_check(self):
         d = json.loads(json.dumps(good()).replace("holdout-two.example", "oak.hants.sch.uk"))

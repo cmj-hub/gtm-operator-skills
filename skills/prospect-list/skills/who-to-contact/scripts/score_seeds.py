@@ -428,14 +428,15 @@ def readings(value: str) -> list[str]:
     return out
 
 
-def leaks(texts: list[str], holdout: list[str], names: dict, bounds: Boundaries) -> list[str]:
-    """Holdouts that appear in a lane's search text: as a host of the same company, or by name."""
+def leaks(texts: list[str], holdout: list[str], names: dict, bounds: Boundaries) -> tuple[list[str], list[tuple]]:
+    """Holdouts that appear in a lane's search text, as a host of the same company or by name; and
+    (host, holdout) pairs where a host may or may not be a declared holdout's company."""
     held = Companies(bounds)
     for domain in holdout:
         held.add(domain)
-    # a declared company domain (app.acme.de) still shares its company with its parent and
-    # siblings (acme.de, www.acme.de), unless the parent is a shared platform or the operator
-    # declared a sibling too (then the parent is a namespace of separate companies)
+    # a declared company domain (app.acme.de) may share its company with its parents and their other
+    # subdomains (acme.de, www.acme.de); offline the scorer cannot tell, so it asks. Not past a
+    # shared platform, a country suffix, or a parent the operator declared or declared a company under
     family = {}
     for domain in holdout:
         if domain not in bounds.declared:
@@ -445,19 +446,24 @@ def leaks(texts: list[str], holdout: list[str], names: dict, bounds: Boundaries)
             parent = base.split(".", 1)[1]
             if (parent in COUNTRY_SUFFIXES
                     or any(parent == s or parent.endswith("." + s) for s in bounds.shared)
-                    or any(o != domain and o.endswith("." + parent) for o in bounds.declared)):
+                    or any(o != domain and (o == parent or o.endswith("." + parent)) for o in bounds.declared)):
                 break
             base = parent
         if base != domain:
             family[domain] = base
     out: list[str] = []
+    unsure: list[tuple] = []
     for value in (r for t in texts for r in readings(t)):
         hosts = HOST_IN_TEXT.findall(value.lower())
         hosts += [ascii_host(h) for h in UNICODE_HOST_IN_TEXT.findall(value.lower()) if not h.isascii()]
         for host in (norm(h) for h in hosts):
             # the holdout itself or any subdomain of it, whatever the country-domain rule says
-            match = next((d for d in holdout if host == d or host.endswith("." + d)
-                          or (d in family and (host == family[d] or host.endswith("." + family[d])))), None)
+            match = next((d for d in holdout if host == d or host.endswith("." + d)), None)
+            if match is None and not any(host == o or host.endswith("." + o) for o in bounds.declared):
+                near = next((d for d in family if host == family[d] or host.endswith("." + family[d])), None)
+                if near and (host, near) not in unsure:
+                    unsure.append((host, near))
+                    continue
             if match is None:
                 before = set(bounds.ambiguous)
                 match = held.find(host)
@@ -467,7 +473,7 @@ def leaks(texts: list[str], holdout: list[str], names: dict, bounds: Boundaries)
         for domain in holdout:
             if domain not in out and any(name_in(n, value) for n in names.get(domain, [])):
                 out.append(domain)
-    return out
+    return out, [(h, d) for h, d in unsure if d not in out]
 
 
 def check_lanes(data: dict, holdout: list[str], names: dict, shared: Boundaries, found: Findings) -> list[dict]:
@@ -492,9 +498,13 @@ def check_lanes(data: dict, holdout: list[str], names: dict, shared: Boundaries,
         inputs = [i.strip() for i in list_of(row, "inputs", str, tag) if i.strip()]
         if not inputs:
             found.add("lanes", f"{label} has no inputs", "list what the lane searched with: seed domains, keywords or descriptions")
-        for domain in leaks([text(searched)] + inputs, holdout, names, shared):
+        leaked, unsure = leaks([text(searched)] + inputs, holdout, names, shared)
+        for domain in leaked:
             found.add("holdout", f"held-out seed {domain} is in the search of {label}",
                       "take it out and rerun the lane, or hold out another seed (and record the swap)")
+        for host, domain in unsure:
+            found.add("holdout", f"{host} in the search of {label} may be the company of held-out seed {domain}",
+                      f"if {host} is a separate company, add it to company_domains; if not, take it out and rerun the lane")
 
         hosts: list[str] = []
         lane_companies = Companies(shared)
