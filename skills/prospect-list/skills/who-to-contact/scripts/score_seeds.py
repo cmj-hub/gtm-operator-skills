@@ -433,13 +433,23 @@ def leaks(texts: list[str], holdout: list[str], names: dict, bounds: Boundaries)
     held = Companies(bounds)
     for domain in holdout:
         held.add(domain)
+    # a declared company domain (app.acme.de) still shares its company with its base domain and
+    # siblings (acme.de, www.acme.de), unless the base is a shared platform
+    family = {}
+    for domain in holdout:
+        if domain in bounds.declared:
+            labels = domain.split(".")
+            base = ".".join(labels[-3:] if ".".join(labels[-2:]) in COUNTRY_SUFFIXES else labels[-2:])
+            if base != domain and not any(base == s or base.endswith("." + s) for s in bounds.shared):
+                family[domain] = base
     out: list[str] = []
     for value in (r for t in texts for r in readings(t)):
         hosts = HOST_IN_TEXT.findall(value.lower())
         hosts += [ascii_host(h) for h in UNICODE_HOST_IN_TEXT.findall(value.lower()) if not h.isascii()]
         for host in (norm(h) for h in hosts):
             # the holdout itself or any subdomain of it, whatever the country-domain rule says
-            match = next((d for d in holdout if host == d or host.endswith("." + d)), None)
+            match = next((d for d in holdout if host == d or host.endswith("." + d)
+                          or (d in family and (host == family[d] or host.endswith("." + family[d])))), None)
             if match is None:
                 before = set(bounds.ambiguous)
                 match = held.find(host)
