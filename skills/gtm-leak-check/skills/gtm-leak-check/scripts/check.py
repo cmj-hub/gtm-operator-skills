@@ -522,7 +522,11 @@ def render_text(report: dict) -> str:
 
 
 def origin_from(page_url: str) -> str:
-    parts = urlparse(page_url)
+    try:
+        parts = urlparse(page_url)
+        parts.port  # an unreadable port raises here too
+    except ValueError:
+        fail_input("page URL is not a valid URL")
     if not parts.scheme or not parts.netloc:
         fail_input("page URL must include a scheme and host")
     return f"{parts.scheme}://{parts.netloc}"

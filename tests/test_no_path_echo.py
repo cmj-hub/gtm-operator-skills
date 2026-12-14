@@ -81,6 +81,18 @@ class NoPathEcho(unittest.TestCase):
         self.assertNotIn(CANARY, result.stdout + result.stderr)
         self.assertTrue(result.stderr.strip().splitlines()[-1].startswith("Next:"), result.stderr)
 
+    def test_leak_check_rejects_a_malformed_page_url(self):
+        script = ROOT / "skills/gtm-leak-check/skills/gtm-leak-check/scripts/check.py"
+        page = ROOT / "skills/gtm-leak-check/skills/gtm-leak-check/examples/healthy-home.html"
+        for url in ("https://[" + CANARY + ".com", "https://" + CANARY + ".com:bad/"):
+            with self.subTest(url=url):
+                result = subprocess.run([sys.executable, str(script), "--html-file", str(page), "--page-url", url],
+                                        capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertNotIn(CANARY, result.stdout + result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertTrue(result.stderr.strip().splitlines()[-1].startswith("Next:"), result.stderr)
+
     def test_guardrails_does_not_echo_a_rejected_server_name(self):
         script = ROOT / "skills/gtm-guardrails/skills/gtm-guardrails/scripts/score_guardrails.py"
         for payload in ('{"crm_servers": ["' + CANARY + '!"]}', '{"crm_servers": [{"x": "' + CANARY + '"}]}'):
