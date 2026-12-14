@@ -71,7 +71,11 @@ QUESTION_WORDS = {"what", "which", "who", "whom", "whose", "why", "where", "when
 INSTRUCTION_WORDS = {"describe", "explain", "list", "summarize", "summarise", "outline", "tell",
                      "name", "identify", "give", "provide", "let", "answer", "state"}
 BINARY_MARKER = re.compile(r"\b(?:whether|yes\s*(?:/|or|-or-)\s*no)\b"
-                           r"|\bif\s+(?:this|that|the|it|its|they|their)\b", re.I)
+                           r"|\bif\s+(?:this|that|the|it|its|they|their)\b"
+                           # "tell me if Acme ...", "let me know if our target ...", but not "if possible"
+                           r"|\b(?:tell|know|ask|check|confirm|say)\b[^?.;:]{0,60}?\bif\s+"
+                           r"(?!(?:possible|so|any|anything|needed|necessary|applicable|relevant|known|available|at)\b)\w",
+                           re.I)
 ASIDE_WORDS = {"when", "where", "while", "which", "who", "whose"}
 # "Tell me whether ..." asks for a yes or no, not a description.
 BINARY_ASK = re.compile(r"^(?:tell|let|identify|state|answer)\s+(?:me\s+|us\s+)?(?:know\s+)?(?:whether|if)\b")

@@ -214,6 +214,8 @@ class Question(unittest.TestCase):
             "Would you describe this company as a deposit-taking bank?",
             "Would you describe this company as primarily B2B?",
             "Would you describe Acme as a deposit-taking bank?",
+            "Can you tell me if Acme is a deposit-taking bank?",
+            "Can you tell me if our target company accepts deposits?",
             "Would you describe its primary business as banking?",
             "Could you give me a yes or no on whether this company sells to banks?",
             "Does the team describe its product as open source?",
