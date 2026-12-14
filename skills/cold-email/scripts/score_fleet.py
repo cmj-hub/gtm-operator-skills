@@ -103,6 +103,7 @@ NEXT_FIX = "Next: fix the lines above and run this again."
 
 def fail_input(message: str) -> None:
     print(f"error: {message}", file=sys.stderr)
+    print("Next: fix the input to match modes/fleet.md, then run this again.", file=sys.stderr)
     raise SystemExit(2)
 
 

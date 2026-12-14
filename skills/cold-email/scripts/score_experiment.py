@@ -108,6 +108,7 @@ def fix_for(reason: str) -> str:
 
 def fail_input(message: str) -> None:
     print(f"error: {message}", file=sys.stderr)
+    print("Next: fix the input to match modes/test.md, then run this again.", file=sys.stderr)
     raise SystemExit(2)
 
 

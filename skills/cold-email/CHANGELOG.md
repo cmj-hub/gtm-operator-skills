@@ -2,6 +2,8 @@
 
 ## Unreleased: fleet and test modes
 
+- Fixed fleet and test scorers to end every bad-input error, including argparse usage errors, with a `Next:` line on stderr without echoing input.
+
 ### Added
 - `fleet` mode and `scripts/score_fleet.py`: one verdict per sending domain each week (keep, fix, cancel, promote, buy) from age, sends, replies, bounces, auth, blocklist and placement. Sample floors come before any cancel, fixable auth is never cancelled, bounces are classified (list vs sender) before the domain is blamed, and a cancel that would leave the fleet short becomes HOLD_CANCEL. `proposed_cancel` refuses any cancel the numbers do not support. Plans only.
 - `test` mode and `scripts/score_experiment.py`: an experiment card (one change, sending setup fixed, positive replies per sent, a floor of 200+ sends per arm) and a readout check (no call before the floor, no winner on under 10 positives or p of 0.05 or more, no claim outside the test type).

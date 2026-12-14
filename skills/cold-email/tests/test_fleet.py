@@ -6,6 +6,7 @@ promote / buy count that never cancels into a shortfall."""
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -359,6 +360,46 @@ class ReviewRound5(unittest.TestCase):
                                  domains=[dict(self.BURNED, replies=0)]))
         self.assertEqual(result["domains"][0]["verdict"], "HOLD_CANCEL")
         self.assertEqual(result["capacity"]["buy"], 1)
+
+
+class BadInputNext(unittest.TestCase):
+    CANARY = "PRIVATE_INPUT_CANARY"
+
+    def assert_bad_input(self, result):
+        self.assertEqual(result.returncode, 2)
+        self.assertNotIn("Traceback", result.stdout + result.stderr)
+        self.assertNotIn(self.CANARY, result.stdout + result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertTrue(result.stderr.splitlines()[-1].startswith("Next:"), result.stderr)
+
+    def test_invalid_json_and_types_end_with_next(self):
+        cases = ['{"private": "' + self.CANARY, json.dumps([self.CANARY])]
+        cases += [json.dumps(data) for data in (
+            {"domains": self.CANARY},
+            {"domains": [{"domain": "a.example", "sent": self.CANARY}]},
+        )]
+        for payload in cases:
+            for extra in ([], ["--json"]):
+                with self.subTest(payload=payload, extra=extra):
+                    self.assert_bad_input(run(["--stdin", *extra], stdin=payload))
+
+    def test_usage_errors_end_with_next(self):
+        cases = [[], ["--" + self.CANARY], ["--file"],
+                 ["--stdin", "--file", self.CANARY], ["--json=" + self.CANARY]]
+        for args in cases:
+            with self.subTest(args=args):
+                self.assert_bad_input(run(args))
+
+    def test_file_errors_end_with_next(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            invalid_json = root / (self.CANARY + ".json")
+            invalid_json.write_text('{"private": "' + self.CANARY, encoding="utf-8")
+            invalid_utf8 = root / (self.CANARY + ".txt")
+            invalid_utf8.write_bytes(b"\xff")
+            for path in (root / self.CANARY, root, invalid_json, invalid_utf8):
+                with self.subTest(path=path):
+                    self.assert_bad_input(run(["--file", str(path)]))
 
 
 if __name__ == "__main__":
