@@ -36,7 +36,8 @@ Tasks the skill runs:
    surface 5-10 new candidates from the operator's sources (LinkedIn job
    search, Crunchbase, RSS, etc.)
 2. **Score the list**: run the `list` mode on `gtm/send-list.csv` for dedup +
-   role-fit + freshness scoring
+   role-fit + freshness scoring, then clean the `first_name` and `company`
+   merge fields with `clean_names.py` (see [list.md](list.md))
 3. **Plan the fleet** (more than one sending domain): run the `fleet`
    mode on `gtm/fleet.json` for this week's keep / fix / cancel /
    promote / buy plan, before setting volume
