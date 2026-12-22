@@ -110,12 +110,15 @@ def text(value: object) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
+MAX_AMOUNT = 1e15  # above this is a typo or infinity, not a price
+
+
 def yearly(block: object) -> float | None:
     if not isinstance(block, dict):
         return None
     amount = block.get("amount")
     period = text(block.get("period")).lower() or "year"
-    if isinstance(amount, bool) or not isinstance(amount, (int, float)) or amount <= 0:
+    if isinstance(amount, bool) or not isinstance(amount, (int, float)) or not 0 < amount <= MAX_AMOUNT:
         return None
     if period not in PER_YEAR:
         return None

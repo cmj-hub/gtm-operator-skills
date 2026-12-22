@@ -2,6 +2,7 @@
 
 - Bad-input scorer errors, including CLI usage errors, end stderr with a `Next:` line.
 - JSON nested too deeply, or holding a number too long to parse, is bad input (exit 2 and a `Next:` line), not a crash.
+- An amount over 1e15, infinity or NaN counts as no number, instead of crashing.
 
 ## 0.1.0 (2026-10-17)
 

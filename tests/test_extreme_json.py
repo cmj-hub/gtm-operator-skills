@@ -117,6 +117,24 @@ class ExtremeJson(unittest.TestCase):
         self.assertNotIn("Traceback", result.stderr)
         self.assertIn("Skipping row 3", result.stderr)
 
+    def test_an_impossible_amount_is_not_a_number(self):
+        cases = [
+            ("skills/offer-stack/skills/offer-stack/scripts/score_stack.py",
+             "skills/offer-stack/skills/offer-stack/examples/stack-good.json", '"amount": '),
+            ("skills/offer-stack/skills/offer-stack/scripts/score_stack.py",
+             "skills/offer-stack/skills/offer-stack/examples/stack-good.json", '"cost_each": '),
+            ("skills/pricing/scripts/score_anchor.py", "skills/pricing/examples/anchor-good.json", '"amount": '),
+        ]
+        for script, example, key in cases:
+            draft = (ROOT / example).read_text(encoding="utf-8")
+            self.assertRegex(draft, key + r"\d")
+            for value in ("1" + "0" * 4000, "1e999", "NaN"):
+                with self.subTest(script=script, key=key, value=value[:5]):
+                    result = run(script, ["--stdin"], re.sub(key + r"[\d.]+", key + value, draft, count=1))
+                    self.assertEqual(result.returncode, 1, result.stderr[-300:])
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertTrue((result.stdout + result.stderr).strip().splitlines()[-1].startswith("Next:"))
+
     def test_tools_that_read_other_files_treat_it_as_unreadable(self):
         def load(script, name):
             spec = importlib.util.spec_from_file_location(name, ROOT / script)

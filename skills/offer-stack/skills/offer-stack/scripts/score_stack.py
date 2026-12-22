@@ -116,10 +116,13 @@ def text(value: object) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
+MAX_AMOUNT = 1e15  # above this is a typo or infinity, not money or a count
+
+
 def number(value: object) -> float | None:
     if isinstance(value, bool):
         return None
-    if isinstance(value, (int, float)) and value > 0:
+    if isinstance(value, (int, float)) and 0 < value <= MAX_AMOUNT:
         return float(value)
     return None
 
