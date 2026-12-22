@@ -2,6 +2,7 @@
 
 - Bad-input scorer errors, including CLI usage errors, end stderr with a `Next:` line.
 - JSON nested too deeply, or holding a number too long to parse, is bad input (exit 2 and a `Next:` line), not a crash.
+- `decoy_validator.py` treats a price too large to compute as bad input (exit 2), not a crash.
 - `score_anchor.py`: an amount over 1e100, infinity or NaN counts as no number, instead of crashing or passing as an anchor.
 - `pocket_price_waterfall.py`: a discount cell like that is skipped and the other rows are still scored. When rows are skipped, stderr ends with a `Next:` line.
 

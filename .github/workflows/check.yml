@@ -20,6 +20,8 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Suite
         run: python -m unittest discover -s tests -v
+      - name: Pricing tests
+        run: python -m unittest discover -s skills/pricing/tests -v
       - name: Build-pack gate tests
         run: python -m unittest discover -s build-pack/tests -v
       - name: Build-pack gates itself

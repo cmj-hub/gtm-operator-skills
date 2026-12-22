@@ -343,7 +343,7 @@ def main():
 
     try:
         result = run_checks(tiers)
-    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+    except (KeyError, TypeError, ValueError, ArithmeticError):
         fail_input(
             "each tier needs price, cadence, value_metric_unit, and value_metric_quantity"
         )

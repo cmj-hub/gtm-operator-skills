@@ -2,6 +2,7 @@
 
 - Bad-input scorer errors, including CLI usage errors, end stderr with a `Next:` line.
 - JSON nested too deeply, or holding a number too long to parse, is bad input (exit 2 and a `Next:` line), not a crash. In a reply batch only that line is skipped.
+- `score_reply.py` refuses a batch file with no replies in it (exit 2) instead of reporting 0 replies. An `id` or `sender` that is not text or a number is replaced by the line number.
 
 ## Unreleased: name cleaning
 
