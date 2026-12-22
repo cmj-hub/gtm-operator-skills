@@ -1,7 +1,9 @@
 """JSON that breaks the parser itself is bad input: exit 2, a Next: line, no traceback, no echo."""
 
 import ast
+import contextlib
 import importlib.util
+import io
 import json
 import re
 import subprocess
@@ -10,6 +12,7 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 CANARY = "private-input-canary-948"
@@ -173,6 +176,20 @@ class ExtremeJson(unittest.TestCase):
         result = run("skills/cold-email/scripts/score_reply.py", ["--batch", str(batch), "--json"])
         self.assertEqual(result.returncode, 0, result.stderr[-400:])
         self.assertIn(json.loads(result.stdout)[-1]["id"], ("r1", "2"))  # "r1" if this Python refused line 2
+
+    def test_geo_refuses_a_draft_it_cannot_print(self):
+        # Force the failure: the depth that parses but will not print differs by Python.
+        geo = self.load("skills/geo/scripts/score.py", "geo_extreme_json")
+        draft = str(ROOT / "skills/geo/examples/findability-good.json")
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(sys, "argv", ["score.py", "--file", draft, "--json"]), \
+                patch.object(geo.json, "dumps", side_effect=RecursionError), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit) as stopped:
+            geo.main()
+        self.assertEqual(stopped.exception.code, 2)
+        self.assertEqual(out.getvalue(), "")
+        self.assertTrue(err.getvalue().splitlines()[-1].startswith("Next:"), err.getvalue())
 
     def test_a_price_too_large_to_divide_is_bad_input(self):
         path = ROOT / "skills/pricing/examples/tiers-healthy.json"

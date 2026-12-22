@@ -290,7 +290,11 @@ def main():
     reader = csv.DictReader(text.splitlines())
     for line_no, row in enumerate(reader, start=2):
         try:
-            per_customer.append(compute_pocket(row))
+            customer = compute_pocket(row)
+            for step in customer["leak_by_step"]:
+                hash(step["name"])  # the cohort totals are keyed by name
+            json.dumps({"per_customer": [customer]}, indent=2)  # the row must also print
+            per_customer.append(customer)
         except (ValueError, KeyError, TypeError, AttributeError,
                 ZeroDivisionError, OverflowError, RecursionError):
             skipped += 1

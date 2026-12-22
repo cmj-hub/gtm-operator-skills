@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Pricing CLIs fail cleanly and do not echo a bad cell or JSON document."""
 
+import json
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from native_test_support import run_native, waterfall_rows, wtp_rows
 
@@ -84,6 +86,48 @@ class PricingBadInput(unittest.TestCase):
                 result = run_native("pocket_price_waterfall.py", ["--input", "private-input"], rows[1:])
                 self.assertEqual(result.returncode, 1, result.stderr)  # documented: no usable customer row
                 self.assertEqual(result.stderr.splitlines()[-1], "Next: fix the 1 skipped row(s) and run this again.")
+
+    def test_waterfall_skips_a_step_that_parses_but_breaks_later(self):
+        def step(name='"x"', reason='"r"'):
+            return '[{"name": ' + name + ', "pct": 0.1, "reason": ' + reason + "}]"
+
+        cells = {"list name": step(name="[1]"), "object name": step(name='{"a": 1}')}
+        # Which of these depths parse and then break on printing differs by Python.
+        cells.update({f"reason {n}": step(reason="[" * n + "0" + "]" * n) for n in range(985, 1000)})
+        for name, cell in cells.items():
+            rows = waterfall_rows()
+            rows[1]["discount_steps_json"] = cell
+            with self.subTest(cell=name):
+                result = run_native("pocket_price_waterfall.py", ["--input", "private-input"], rows)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("synthetic-one", result.stdout)
+                if "synthetic-two" not in result.stdout:
+                    self.assertEqual(result.stderr.splitlines()[-1], "Next: fix the 1 skipped row(s) and run this again.")
+
+    def test_waterfall_skips_a_row_it_cannot_print(self):
+        # Force the failure: the depth that parses but will not print differs by Python.
+        real_dumps = json.dumps
+
+        def dumps(value, **options):
+            if "unprintable" in str(value):
+                raise RecursionError
+            return real_dumps(value, **options)
+
+        rows = waterfall_rows()
+        rows[1]["discount_steps_json"] = '[{"name": "x", "pct": 0.1, "reason": "unprintable"}]'
+        with patch.object(json, "dumps", dumps):
+            result = run_native("pocket_price_waterfall.py", ["--input", "private-input"], rows)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("synthetic-one", result.stdout)
+        self.assertNotIn("synthetic-two", result.stdout)
+        self.assertEqual(result.stderr.splitlines()[-1], "Next: fix the 1 skipped row(s) and run this again.")
+
+    def test_waterfall_keeps_a_short_list_of_reasons(self):
+        rows = waterfall_rows()
+        rows[1]["discount_steps_json"] = '[{"name": "x", "pct": 0.1, "reason": ["volume", "term"]}]'
+        result = run_native("pocket_price_waterfall.py", ["--input", "private-input"], rows)
+        self.assertIn("synthetic-two", result.stdout)
+        self.assertEqual(result.stderr, "")
 
 
 if __name__ == "__main__":
