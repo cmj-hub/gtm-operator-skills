@@ -116,7 +116,7 @@ def load_payload(args: argparse.Namespace) -> object:
         fail_input("pass --file or --stdin")
     try:
         return json.loads(text)
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):
         fail_input("invalid JSON")
 
 

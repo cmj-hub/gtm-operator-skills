@@ -1,6 +1,7 @@
 # Changelog
 
 - Bad-input scorer errors, including CLI usage errors, end stderr with a `Next:` line. Pin the dated hygiene fixture clock.
+- JSON nested too deeply, or holding a number too long to parse, is bad input (exit 2 and a `Next:` line), not a crash.
 
 ## [0.6.0] — 2026-10-04
 

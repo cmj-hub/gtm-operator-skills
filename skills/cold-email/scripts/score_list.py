@@ -166,7 +166,7 @@ def load_rows(path: Optional[Path], text: Optional[str] = None) -> Tuple[List[Di
                 continue
             try:
                 obj = json.loads(line)
-            except json.JSONDecodeError:
+            except (ValueError, RecursionError):
                 fail_input(f"line {n}: bad JSON")
             if not isinstance(obj, dict):
                 fail_input(f"line {n}: JSON must be an object")
@@ -197,7 +197,7 @@ def load_brand_config(path: Optional[Path]) -> dict:
         return {}
     try:
         data = json.loads(read_text(path))
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):
         fail_input("the file is not valid JSON")
     if not isinstance(data, dict):
         fail_input("the file must be a JSON object")

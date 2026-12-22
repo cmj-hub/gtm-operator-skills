@@ -512,7 +512,7 @@ def _read_json_input(path: Optional[str]) -> Optional[dict]:
         return None
     try:
         data = json.loads(raw.decode("utf-8-sig"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (ValueError, RecursionError):
         print("error: invalid JSON", file=sys.stderr)
         return None
     if not isinstance(data, dict):

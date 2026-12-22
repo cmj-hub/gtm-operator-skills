@@ -291,7 +291,7 @@ def main():
         try:
             per_customer.append(compute_pocket(row))
         except (ValueError, KeyError, TypeError, AttributeError,
-                ZeroDivisionError, json.JSONDecodeError):
+                ZeroDivisionError, RecursionError):
             print(
                 f"Skipping row {line_no}: bad number or missing column",
                 file=sys.stderr,

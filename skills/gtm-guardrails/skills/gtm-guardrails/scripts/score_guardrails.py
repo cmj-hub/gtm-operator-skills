@@ -107,7 +107,7 @@ def parse_json(raw: bytes) -> object:
         raw = raw[3:]
     try:
         return json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (ValueError, RecursionError):
         fail_input("input is not UTF-8 JSON")
     return None
 

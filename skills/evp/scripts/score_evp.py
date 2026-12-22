@@ -70,7 +70,7 @@ def fail_input(message: str) -> None:
 def parse_json(text: str) -> dict:
     try:
         data = json.loads(text)
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):
         fail_input("invalid JSON")
     if not isinstance(data, dict):
         fail_input("JSON must be an object")

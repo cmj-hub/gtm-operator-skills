@@ -73,7 +73,7 @@ def read_text(path: str) -> str:
 def parse_json(text: str) -> dict:
     try:
         data = json.loads(text)
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):
         fail_input("invalid JSON")
     if not isinstance(data, dict):
         fail_input("JSON must be an object")
@@ -388,7 +388,7 @@ def iter_batch(path: str) -> Iterable[Tuple[Optional[str], ReplyScore]]:
             continue
         try:
             obj = json.loads(line)
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):
             print(f"line {idx}: bad JSON", file=sys.stderr)
             SKIPPED.append(idx)
             continue

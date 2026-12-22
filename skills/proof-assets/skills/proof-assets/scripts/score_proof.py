@@ -99,7 +99,7 @@ def read_payload(args: argparse.Namespace) -> dict:
         raw = raw[3:]
     try:
         data = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (ValueError, RecursionError):
         fail_input("input is not UTF-8 JSON")
     if not isinstance(data, dict):
         fail_input("draft is not a JSON object")
