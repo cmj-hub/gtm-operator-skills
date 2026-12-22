@@ -172,7 +172,7 @@ def load_card(path: Path) -> tuple[dict | None, list[str]]:
         return None, ["card is missing"]
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):
         return None, ["card is not a JSON object"]
     if not isinstance(data, dict):
         return None, ["card is not a JSON object"]

@@ -19,16 +19,23 @@ check = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(check)
 
 
+def start(case, patcher):
+    """TestCase.enterContext needs Python 3.11; this runs on every version the scorer does."""
+    mocked = patcher.start()
+    case.addCleanup(patcher.stop)
+    return mocked
+
+
 class FetchPolicy(unittest.TestCase):
     def setUp(self):
         self.opened = []
         self.responses = {}
         self.addresses = {}
         self.read_sizes = []
-        self.dns = self.enterContext(patch("socket.getaddrinfo", side_effect=self.resolve))
+        self.dns = start(self, patch("socket.getaddrinfo", side_effect=self.resolve))
         # Keep urllib's real redirect/error dispatch, replacing only transport I/O.
-        self.enterContext(patch("urllib.request.OpenerDirector._open", autospec=True,
-                                side_effect=self.open_response))
+        start(self, patch("urllib.request.OpenerDirector._open", autospec=True,
+                          side_effect=self.open_response))
 
     def resolve(self, host, port, *args, **kwargs):
         return [(socket.AF_INET6 if ":" in ip else socket.AF_INET,
@@ -180,13 +187,13 @@ class FetchPolicy(unittest.TestCase):
 class FetchPeerPolicy(unittest.TestCase):
     def setUp(self):
         # Exercise the real urllib handlers and connection classes without I/O.
-        self.enterContext(patch("urllib.request.getproxies", return_value={}))
-        self.dns = self.enterContext(patch("socket.getaddrinfo", return_value=[
+        start(self, patch("urllib.request.getproxies", return_value={}))
+        self.dns = start(self, patch("socket.getaddrinfo", return_value=[
             (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "",
              ("93.184.216.34", 443)),
         ]))
-        self.connect = self.enterContext(patch("socket.create_connection"))
-        self.wrap = self.enterContext(patch("ssl.SSLContext.wrap_socket", autospec=True))
+        self.connect = start(self, patch("socket.create_connection"))
+        self.wrap = start(self, patch("ssl.SSLContext.wrap_socket", autospec=True))
 
     def fetch_peer(self, scheme, peer, *, required=False):
         self.sock = Mock()

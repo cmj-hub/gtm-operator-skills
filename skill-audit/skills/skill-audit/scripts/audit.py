@@ -150,7 +150,7 @@ def load_skill(path, source, plugin_root=None):
 def read_json(path):
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
     return data if isinstance(data, dict) else None
 

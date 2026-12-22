@@ -109,7 +109,7 @@ def read_stdin_text() -> str:
 def parse_json_text(text: str):
     try:
         return json.loads(text)
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):
         fail_input("invalid JSON")
 
 

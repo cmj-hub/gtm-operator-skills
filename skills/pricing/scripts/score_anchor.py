@@ -99,7 +99,7 @@ def read_payload(args: argparse.Namespace) -> dict:
         raw = raw[3:]
     try:
         data = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (ValueError, RecursionError):
         fail_input("input is not UTF-8 JSON")
     if not isinstance(data, dict):
         fail_input("draft is not a JSON object")
@@ -110,12 +110,15 @@ def text(value: object) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
+MAX_AMOUNT = 1e100  # refuses infinity and integers too large for a float
+
+
 def yearly(block: object) -> float | None:
     if not isinstance(block, dict):
         return None
     amount = block.get("amount")
     period = text(block.get("period")).lower() or "year"
-    if isinstance(amount, bool) or not isinstance(amount, (int, float)) or amount <= 0:
+    if isinstance(amount, bool) or not isinstance(amount, (int, float)) or not 0 < amount <= MAX_AMOUNT:
         return None
     if period not in PER_YEAR:
         return None

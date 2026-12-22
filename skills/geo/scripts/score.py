@@ -189,7 +189,7 @@ def load_payload(args: argparse.Namespace) -> object:
         fail_input("pass --file or --stdin")
     try:
         return json.loads(text)
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):
         fail_input("invalid JSON")
 
 
@@ -690,7 +690,10 @@ def main() -> int:
     base = Path(args.file).resolve().parent if args.file else Path.cwd()
     today = dt.date.today()
     keys = [key for key, _label in FIELDS] + ["review"]
-    values = {key: normalize(data.get(key)) for key in keys}
+    try:
+        values = {key: normalize(data.get(key)) for key in keys}
+    except RecursionError:
+        fail_input("JSON is nested too deeply")
     named = refusal_for(values)
     problems = [] if named else score(values, base, today)
     passed = not named and not problems
@@ -709,7 +712,11 @@ def main() -> int:
         if passed:
             result["artifact"] = {key: values[key] for key in keys if values[key]}
         result["next"] = next_step
-        print(json.dumps(result, indent=2))
+        try:
+            output = json.dumps(result, indent=2)
+        except RecursionError:
+            fail_input("JSON is nested too deeply")
+        print(output)
     elif named:
         print(f"refused: {named}")
         print(f"- {named} → {REFUSAL_FIXES[named]}")

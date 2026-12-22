@@ -286,12 +286,18 @@ def main():
         fail_input("pass --file or --stdin")
 
     per_customer = []
+    skipped = 0
     reader = csv.DictReader(text.splitlines())
     for line_no, row in enumerate(reader, start=2):
         try:
-            per_customer.append(compute_pocket(row))
+            customer = compute_pocket(row)
+            for step in customer["leak_by_step"]:
+                hash(step["name"])  # the cohort totals are keyed by name
+            json.dumps({"per_customer": [customer]}, indent=2)  # the row must also print
+            per_customer.append(customer)
         except (ValueError, KeyError, TypeError, AttributeError,
-                ZeroDivisionError, json.JSONDecodeError):
+                ZeroDivisionError, OverflowError, RecursionError):
+            skipped += 1
             print(
                 f"Skipping row {line_no}: bad number or missing column",
                 file=sys.stderr,
@@ -327,6 +333,8 @@ def main():
     if args.print_summary:
         print("\n— Pocket-Price Waterfall Summary —", file=sys.stderr)
         print("\n".join(summary_lines(cohort)), file=sys.stderr)
+    if skipped:
+        print(f"Next: fix the {skipped} skipped row(s) and run this again.", file=sys.stderr)
     return 1 if refused else 0
 
 

@@ -73,7 +73,7 @@ def read_text(path: str) -> str:
 def parse_json(text: str) -> dict:
     try:
         data = json.loads(text)
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):
         fail_input("invalid JSON")
     if not isinstance(data, dict):
         fail_input("JSON must be an object")
@@ -388,7 +388,7 @@ def iter_batch(path: str) -> Iterable[Tuple[Optional[str], ReplyScore]]:
             continue
         try:
             obj = json.loads(line)
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):
             print(f"line {idx}: bad JSON", file=sys.stderr)
             SKIPPED.append(idx)
             continue
@@ -398,7 +398,8 @@ def iter_batch(path: str) -> Iterable[Tuple[Optional[str], ReplyScore]]:
             continue
         body = _as_text(obj.get("body", ""))
         mins = _as_minutes(obj.get("minutes_since_send"))
-        label = obj.get("id") or obj.get("sender") or str(idx)
+        names = (obj.get("id"), obj.get("sender"))
+        label = next((n for n in names if n and isinstance(n, (str, int, float))), str(idx))
         yield label, classify(body, mins)
 
 
@@ -446,7 +447,7 @@ def main() -> int:
         results = []
         for label, score in iter_batch(args.batch):
             results.append({"id": label, **asdict(score), "next": next_step(score)})
-        if SKIPPED and not results:
+        if not results:
             fail_input("no line of the batch could be read")
         if as_json:
             print(json.dumps(results, indent=2))

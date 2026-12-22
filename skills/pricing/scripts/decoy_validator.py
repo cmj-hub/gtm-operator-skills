@@ -110,7 +110,7 @@ def read_text(path: Path) -> str:
 def parse_json_text(text: str):
     try:
         return json.loads(text)
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):
         fail_input("invalid JSON")
 
 
@@ -343,7 +343,7 @@ def main():
 
     try:
         result = run_checks(tiers)
-    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+    except (KeyError, TypeError, ValueError, ArithmeticError):
         fail_input(
             "each tier needs price, cadence, value_metric_unit, and value_metric_quantity"
         )

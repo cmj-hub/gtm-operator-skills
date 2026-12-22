@@ -98,7 +98,7 @@ def check_config(path: Path) -> dict:
         return {"present": False}
     try:
         data = json.loads(read_text(str(path)))
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):
         fail_input("invalid JSON")
     if not isinstance(data, dict):
         fail_input("the file must be a JSON object")

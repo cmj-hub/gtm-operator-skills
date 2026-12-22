@@ -105,7 +105,7 @@ def read_payload(args: argparse.Namespace) -> dict:
         raw = raw[3:]
     try:
         data = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (ValueError, RecursionError):
         fail_input("input is not UTF-8 JSON")
     if not isinstance(data, dict):
         fail_input("draft is not a JSON object")
@@ -116,10 +116,13 @@ def text(value: object) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
+MAX_AMOUNT = 1e100  # refuses infinity and keeps count x cost x people finite
+
+
 def number(value: object) -> float | None:
     if isinstance(value, bool):
         return None
-    if isinstance(value, (int, float)) and value > 0:
+    if isinstance(value, (int, float)) and 0 < value <= MAX_AMOUNT:
         return float(value)
     return None
 
