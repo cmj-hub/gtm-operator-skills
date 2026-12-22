@@ -45,6 +45,15 @@
 ### Added
 - `list` mode: `scripts/clean_names.py` cleans the `first_name` and `company` merge fields. First names lose honorifics and post-nominals, give the first given name, read "Last, First" and get normal case (Mc, O', hyphen kept). Company names lose legal suffixes and taglines and get normal case for ALL CAPS, keeping short acronyms (`--acronym-max`, default 3). Each value is `ok` or `hold` with a reason; a bare initial, a role or company in the name field, symbols, a bare domain, a person's name and an empty result are held for a human, never guessed or dropped. The email address is never changed. `--write` adds `<input>.names.jsonl`. Tests in `tests/test_names.py`, eval `clean-merge-names`.
 
+## Unreleased: fleet and test modes
+
+- Fixed fleet and test scorers to end every bad-input error, including argparse usage errors, with a `Next:` line on stderr without echoing input.
+
+### Added
+- `fleet` mode and `scripts/score_fleet.py`: one verdict per sending domain each week (keep, fix, cancel, promote, buy) from age, sends, replies, bounces, auth, blocklist and placement. Sample floors come before any cancel, fixable auth is never cancelled, bounces are classified (list vs sender) before the domain is blamed, and a cancel that would leave the fleet short becomes HOLD_CANCEL. `proposed_cancel` refuses any cancel the numbers do not support. Plans only.
+- `test` mode and `scripts/score_experiment.py`: an experiment card (one change, sending setup fixed, positive replies or meetings per sent, never opens) whose floor comes from the baseline rate and the lift (default +50% relative; 2% to 3% needs 3,823 sends per arm, and never under 200). The readout is a Beta(1,1) beta-binomial: variant wins at P 0.95 or more; at P 0.05 or less drop the variant and retain control (not proof the baseline is better); otherwise no call yet. Reads above 10 million sends per arm are refused. A winner still needs 10 successes, both arms at the floor, and a claim the test type can show.
+- `rhythm` runs `fleet` on Monday and writes Friday's one lever as a `test` card. Examples `fleet.json`, `fleet-healthy.json`, `experiment.json`, `experiment-early.json`, `experiment-nocall.json`; tests `test_fleet.py`, `test_experiment.py`; evals `fleet-keep-cancel`, `ab-test-readout`, `experiment-no-call`.
+
 ## Unreleased — public sample withdrawal
 
 - Removed bundled CSV datasets and references. Private-input CLI support remains.

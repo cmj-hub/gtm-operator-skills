@@ -1,8 +1,8 @@
 ---
 name: who-to-contact
-description: "Score who to contact this week from one public buying signal and refuse a title-only list. Use when the user says: \"who should I call this week\", \"build a prospect list\", \"prioritize these leads\", \"my list is just job titles\". For send-list hygiene, see cold-email. For the signal itself, see signal-with-a-link."
-argument-hint: "[person, company, or signal | score]"
-allowed-tools: Read Write(./gtm/**) Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/score.py:*)
+description: "Score who to contact this week from one public buying signal and refuse a title-only list, or build the company list from known-good customers. Use when the user says: \"who should I call this week\", \"build a prospect list\", \"prioritize these leads\", \"my list is just job titles\", \"find companies like my best customers\". For send-list hygiene, see cold-email. For the signal itself, see signal-with-a-link."
+argument-hint: "[person, company, or signal | score | seeds]"
+allowed-tools: Read Write(./gtm/**) Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/score.py:*) Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/score_seeds.py:*)
 models: ""
 ---
 
@@ -14,7 +14,17 @@ The build guide teaches a human. This pack teaches an agent.
 
 ## Start
 
-If `$ARGUMENTS` is `score`, run the scorer on `gtm/list.json` and report each line. Otherwise `$ARGUMENTS` names a person, a company, or a signal, or is empty; work through the checklist below. The draft lives at `gtm/list.json`; create `gtm/` if missing.
+If `$ARGUMENTS` is `seeds`, or the user wants the company list built first, read the mode in the table below. If `$ARGUMENTS` is `score`, run the scorer on `gtm/list.json` and report each line. Otherwise `$ARGUMENTS` names a person, a company, or a signal, or is empty; work through the checklist below. The draft lives at `gtm/list.json`; create `gtm/` if missing.
+
+## Modes
+
+Read the mode file with the Read tool and follow it.
+
+| Mode | File |
+| --- | --- |
+| `seeds`, "find companies like my best customers", "is my company list wide enough" | [modes/seeds.md](modes/seeds.md) |
+
+`seeds` builds companies from known-good seeds and checks the sweep with `scripts/score_seeds.py` (draft at `gtm/seeds.json`). The rest of this file scores people.
 
 ## What you hold
 
@@ -97,6 +107,8 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/score.py --file ${CLAUDE_SKILL_DIR}/examples
 | `examples/list-title.json` | 1 | A title-only list. |
 | `examples/list-persona.json` | 1 | A persona label in place of a signal. |
 
+`seeds` mode has its own examples: `examples/seeds-good.json` (exit 0) and `examples/seeds-missed.json` (exit 1, a held-out seed was not found).
+
 Exit 2 means the input could not be read: missing file, not UTF-8, broken JSON, or not an object. A broken JSON does not echo the raw input.
 
 ## Works with the suite
@@ -104,8 +116,9 @@ Exit 2 means the input could not be read: missing file, not UTF-8, broken JSON, 
 This is step 3 of the GTM operator suite (`/plugin marketplace add cmj-hub/gtm-operator-skills`).
 
 - **Reads:** `psp.signal_anchors`, `psp.primary_pain`, and `icp` from `brand-config.json` if present.
-- **Writes:** `gtm/list.json` only. Never touches `brand-config.json`.
-- **Before this:** psp (`/psp:psp`), when there is no `psp` block to say which signals count.
+- **Writes:** `gtm/list.json`, and `gtm/seeds.json` in `seeds` mode. Nothing else. Never touches `brand-config.json`.
+- **Before this:** psp (`/psp:psp`), when there is no `psp` block to say which signals count. `seeds` mode, when there is no company list yet.
+- **After `seeds`:** qualify-before-enrich (`/qualify-before-enrich:qualify-before-enrich`) for the row-level ICP check, then this skill for people.
 - **After this:** cold-email (`/cold-email:cold-email`) for a signal-anchored first touch to each `call this week` person; sales-offer (`/sales-offer:cold-offer`) when the first touch should hand over a leak instead.
 - **Not this pack:** dedup or deliverability hygiene of a send list you already have is cold-email's `cold-email-list-quality`.
 
