@@ -2,6 +2,60 @@
 
 - Bad-input scorer errors, including CLI usage errors, end stderr with a `Next:` line.
 
+## Unreleased: name cleaning
+
+### Fixed
+- Compound legal forms are removed whole ("Acme GmbH & Co. KG" becomes "Acme"); unbalanced square brackets hold like parentheses; a surname clue matches across straight and curly apostrophes.
+- "Smith & Co", "Smith & Co." and "Quill Bros." clean to "Smith & Co" and "Quill Bros"; other company values that end in a connector or punctuation hold.
+- Standalone role and department labels use the existing compound vocabulary and hold with or without a surname; confirmed surname exemptions remain.
+- Attached and spaced ampersand or plus connectors before Co stay with Co after legal suffix removal. Cleaned companies ending in a connector or punctuation hold for review, including terminal periods; a balanced closing bracket ("Acme (UK)") is kept.
+- Exact confirmed surname tails are removed before compound given-name checks, so Mary Ann Smith with surname Smith becomes Mary Ann; role, initial, casing and configured word-limit checks still apply.
+- Compound given names with a separate surname stay whole, with interior lowercase particles and existing casing checks. The maximum defaults to two given words, not counting particles such as "del" (so "Maria del Carmen" passes and "Mary Ann Smithson" holds), and is settable. Role and department words still hold compounds; names without a surname keep the prior structural checks.
+- First-name fields hold unaccounted extra words instead of approving role phrases or guessing away middle words. Confirmed surnames, comma order and recognized suffixes remain supported.
+- Trailing personal credentials hold companies at any length, before and after legal-suffix removal, while business ordinals remain supported.
+- MACHINE and MACHINERY case normally in companies while uncertain personal Mac casing still holds.
+- Department phrases hold before given-name selection without banning individual words.
+- Hyphenated company components preserve short acronyms using the configured limit.
+- Own-name company checks hold middle-name and initial variations in either field while preserving company extensions after the surname.
+- Dotted supported credentials clean like undotted forms in first names and hold in company fields; personal initials such as J.R. remain distinct from Jr.
+- Company ordinals II, III and IV stay with commercial words or a removed legal suffix. Other credentials and the contact's own name still hold. Leading-honorific brands remain manual-review holds, documented in list mode.
+- Confirmed surnames such as Sales, Head and Jobs no longer trigger role holds in supported full-name formats; roles elsewhere and company suffixes still hold.
+- The contact's-own-name company check compares names in one Unicode form and one apostrophe form ("O'Neil" and "O’Neil" match).
+- Company suffix removal holds results with unbalanced parentheses instead of approving a malformed merge field.
+- Every name-cleaner bad-input exit ends with a sanitized corrective `Next:` line on stderr.
+- Spaced dotted acronyms remain intact when their tail resembles a legal suffix.
+- All recognized legal suffixes, including dotted forms, hold in first-name fields.
+- Name output refuses reserved-column collisions before reporting or writing, preserving prior annotations.
+- Company casing counts Unicode letters, limits consonant inference to ASCII, and preserves surrounding punctuation.
+- Separated initials hold without rejecting full hyphenated or apostrophe names.
+- Titled people with middle names hold as companies before and after suffix removal.
+- Hyphenated roles hold while hyphenated given names remain supported.
+- Name cleaning normalizes canonical Unicode accents and accepts combining marks within letter sequences.
+- Legal suffix removal handles unspaced commas and spaced dotted letters without removing word substrings.
+- Duplicate normalized headers and JSON keys exit 2 before reporting or writing any row.
+- Person title and credential checks run again after company suffix removal.
+- Mixed apostrophe styles preserve separators and apply casing and Mac uncertainty checks to every component.
+- Company casing preserves Mc, straight and curly apostrophe prefixes, possessives and hyphens; uncertain Mac casing holds for review.
+- Own-name company holds normalize contact titles, credentials and full-name formats without duplicating a supplied surname.
+- Interior comma-separated credentials no longer conceal ambiguous name order. Trailing credentials remain supported.
+- Legal suffix removal holds when only function words remain, including "The Limited".
+- Name cleaner output uses an atomic, exclusive destination and refuses existing files, directories and symlinks. Failed writes leave no partial destination and print no success report.
+- Bad arguments, JSON conversion limits, invalid Unicode, parser failures and I/O errors exit 2 without echoing input or printing a traceback. JSONL cells must be strings or null; null keeps its empty-field behavior.
+- Comma names check the whole field for roles and company words and hold conflicting title/order clues. An explicit matching surname resolves the particle ambiguity in "Al Smith". Uncased short given names are kept.
+- Company cleaning holds empty tagline heads and rechecks emptiness and placeholders after normalization. Loading preserves email and original field whitespace.
+
+### Added
+- `list` mode: `scripts/clean_names.py` cleans the `first_name` and `company` merge fields. First names lose honorifics and post-nominals, give the first given name, read "Last, First" and get normal case (Mc, O', hyphen kept). Company names lose legal suffixes and taglines and get normal case for ALL CAPS, keeping short acronyms (`--acronym-max`, default 3). Each value is `ok` or `hold` with a reason; a bare initial, a role or company in the name field, symbols, a bare domain, a person's name and an empty result are held for a human, never guessed or dropped. The email address is never changed. `--write` adds `<input>.names.jsonl`. Tests in `tests/test_names.py`, eval `clean-merge-names`.
+
+## Unreleased: fleet and test modes
+
+- Fixed fleet and test scorers to end every bad-input error, including argparse usage errors, with a `Next:` line on stderr without echoing input.
+
+### Added
+- `fleet` mode and `scripts/score_fleet.py`: one verdict per sending domain each week (keep, fix, cancel, promote, buy) from age, sends, replies, bounces, auth, blocklist and placement. Sample floors come before any cancel, fixable auth is never cancelled, bounces are classified (list vs sender) before the domain is blamed, and a cancel that would leave the fleet short becomes HOLD_CANCEL. `proposed_cancel` refuses any cancel the numbers do not support. Plans only.
+- `test` mode and `scripts/score_experiment.py`: an experiment card (one change, sending setup fixed, positive replies or meetings per sent, never opens) whose floor comes from the baseline rate and the lift (default +50% relative; 2% to 3% needs 3,823 sends per arm, and never under 200). The readout is a Beta(1,1) beta-binomial: variant wins at P 0.95 or more; at P 0.05 or less drop the variant and retain control (not proof the baseline is better); otherwise no call yet. Reads above 10 million sends per arm are refused. A winner still needs 10 successes, both arms at the floor, and a claim the test type can show.
+- `rhythm` runs `fleet` on Monday and writes Friday's one lever as a `test` card. Examples `fleet.json`, `fleet-healthy.json`, `experiment.json`, `experiment-early.json`, `experiment-nocall.json`; tests `test_fleet.py`, `test_experiment.py`; evals `fleet-keep-cancel`, `ab-test-readout`, `experiment-no-call`.
+
 ## Unreleased — public sample withdrawal
 
 - Removed bundled CSV datasets and references. Private-input CLI support remains.

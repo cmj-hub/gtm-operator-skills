@@ -25,7 +25,7 @@ Part of the GTM operator suite: `/plugin install gtm@gtm-operator-skills` instal
 
 Add the [gtm-operator mod](https://github.com/cmj-hub/gtm-operator-claude-mod) to see the suite's next step above your prompt and keep `brand-config.json` from being overwritten: `/plugin install gtm-operator@gtm-operator-skills`.
 
-One command, many modes: `/cold-email:cold-email [write | sequence | subject | lint | deliverability | list | reply | nurture | audit | rhythm | status | setup]`. With no argument it reads your project and names the next step. Moved in 0.7: the old sub-skills (`cold-email-craft`, `cold-email-spam-lint`, ...) are now modes of this one skill, so type `/cold-email:cold-email lint` instead of naming a sub-skill. Drafts and lists live in `gtm/` at your project root (`gtm/letter.json`, `gtm/send-list.csv`, `gtm/replies.jsonl`).
+One command, many modes: `/cold-email:cold-email [write | sequence | subject | lint | deliverability | list | reply | nurture | audit | rhythm | fleet | test | status | setup]`. With no argument it reads your project and names the next step. Moved in 0.7: the old sub-skills (`cold-email-craft`, `cold-email-spam-lint`, ...) are now modes of this one skill, so type `/cold-email:cold-email lint` instead of naming a sub-skill. Drafts and lists live in `gtm/` at your project root (`gtm/letter.json`, `gtm/send-list.csv`, `gtm/replies.jsonl`, `gtm/fleet.json`, `gtm/experiment.json`).
 
 > "VP of Marketing at Series B" is not a reason to write. A job post four days ago is.
 
@@ -45,7 +45,7 @@ The build guide teaches a human. The pack teaches an agent.
 
 ## What it covers
 
-The drafting and checking side of cold email: first touch, follow-ups, subject lines, spam lint, deliverability checks, send-list cleanup and reply triage. Sending, domain warm-up and the close stay with you and your sending tools.
+The drafting and checking side of cold email: first touch, follow-ups, subject lines, spam lint, deliverability checks, send-list cleanup, name cleaning for merge fields and reply triage. Sending, domain warm-up and the close stay with you and your sending tools.
 
 ## Install
 

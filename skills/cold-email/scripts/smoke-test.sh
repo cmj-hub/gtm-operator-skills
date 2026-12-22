@@ -76,6 +76,22 @@ check "list CLI and scoring contracts with native in-memory test data" \
   python3 -m unittest discover -s tests -p test_cli.py
 
 echo ""
+echo "=== clean_names.py ==="
+check "name cleaning rules and CLI contracts with native in-memory test data" \
+  python3 -m unittest discover -s tests -p test_names.py
+set +e
+python3 scripts/clean_names.py --file examples/names.jsonl > /dev/null
+rc=$?
+set -e
+if [ "$rc" -eq 1 ]; then
+  echo "  ✓ example names with holds exit 1"
+  PASSED=$((PASSED + 1))
+else
+  echo "  ✗ names.jsonl should exit 1 (got $rc)"
+  FAILED=$((FAILED + 1))
+fi
+
+echo ""
 echo "=== check_deliverability.py ==="
 # Hit a domain with known-good DNS
 check "DNS resolution against jaymountconsulting.com" \
@@ -85,6 +101,38 @@ echo ""
 echo "=== dig_dns.sh ==="
 check "dig_dns.sh syntax + run" \
   bash scripts/dig_dns.sh jaymountconsulting.com
+
+echo ""
+echo "=== score_fleet.py ==="
+check "healthy fleet passes" \
+  python3 scripts/score_fleet.py --file examples/fleet-healthy.json
+set +e
+python3 scripts/score_fleet.py --file examples/fleet.json > /dev/null
+rc=$?
+set -e
+if [ "$rc" -eq 1 ]; then
+  echo "  ✓ fleet with burned and fixable domains needs action"
+  PASSED=$((PASSED + 1))
+else
+  echo "  ✗ fleet.json should exit 1 (got $rc)"
+  FAILED=$((FAILED + 1))
+fi
+
+echo ""
+echo "=== score_experiment.py ==="
+check "single-variable card passes" \
+  python3 scripts/score_experiment.py --file examples/experiment.json
+set +e
+python3 scripts/score_experiment.py --file examples/experiment-early.json > /dev/null
+rc=$?
+set -e
+if [ "$rc" -eq 1 ]; then
+  echo "  ✓ early call on a confounded test refused"
+  PASSED=$((PASSED + 1))
+else
+  echo "  ✗ experiment-early.json should exit 1 (got $rc)"
+  FAILED=$((FAILED + 1))
+fi
 
 echo ""
 echo "Passed: $PASSED"
