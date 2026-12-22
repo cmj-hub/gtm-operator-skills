@@ -68,6 +68,23 @@ class PricingBadInput(unittest.TestCase):
         self.assertNotIn(PROBE, result.stderr + result.stdout)
         self.assertIn("bad number or missing column", result.stderr)
 
+    def test_waterfall_skips_a_cell_the_parser_cannot_handle(self):
+        cells = {"deep": "[" * 20000 + "]" * 20000, "huge": '[{"name": "x", "pct": ' + "1" * 4000 + "}]",
+                 "digits": "[" + "1" * 5000 + "]"}
+        for name, cell in cells.items():
+            rows = waterfall_rows()
+            rows[1]["discount_steps_json"] = cell
+            with self.subTest(cell=name, usable_rows=1):
+                result = run_native("pocket_price_waterfall.py", ["--input", "private-input"], rows)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("synthetic-one", result.stdout)
+                self.assertIn("Skipping row 3", result.stderr)
+                self.assertEqual(result.stderr.splitlines()[-1], "Next: fix the 1 skipped row(s) and run this again.")
+            with self.subTest(cell=name, usable_rows=0):
+                result = run_native("pocket_price_waterfall.py", ["--input", "private-input"], rows[1:])
+                self.assertEqual(result.returncode, 1, result.stderr)  # documented: no usable customer row
+                self.assertEqual(result.stderr.splitlines()[-1], "Next: fix the 1 skipped row(s) and run this again.")
+
 
 if __name__ == "__main__":
     unittest.main()

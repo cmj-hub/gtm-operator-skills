@@ -21,6 +21,9 @@ STDIN = [
     "skills/cold-email/scripts/score_fleet.py",
     "skills/cold-email/scripts/score_letter.py",
     "skills/cold-email/scripts/score_list.py",
+    "skills/cold-email/scripts/score_reply.py",
+    "skills/cold-email/scripts/score_subject_line.py",
+    "skills/cold-email/scripts/spam_word_lint.py",
     "skills/email-sequence/scripts/score.py",
     "skills/evp/scripts/score_evp.py",
     "skills/found-vs-deliverable/skills/found-vs-deliverable/scripts/score.py",
@@ -43,7 +46,7 @@ STDIN = [
     "skills/signal-with-a-link/skills/signal-with-a-link/scripts/score.py",
     "skills/waterfall-email/skills/waterfall-email/scripts/score.py",
 ]
-# script -> flags that take the file
+# script -> flags that read the file with a different parser than --stdin
 FILES = {
     "skills/cold-email/scripts/score_reply.py": ["--batch"],
     "skills/cold-email/scripts/score_subject_line.py": ["--file"],
@@ -51,7 +54,7 @@ FILES = {
 }
 OWN_TEST = {
     "skills/founder-brand/scripts/check_setup.py",
-    "skills/pricing/scripts/pocket_price_waterfall.py",
+    "skills/pricing/scripts/pocket_price_waterfall.py",  # skills/pricing/tests/test_bad_input.py
 }
 
 
@@ -110,12 +113,10 @@ class ExtremeJson(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr[-400:])
         self.assertIn("1 replies", result.stdout)
 
-    def test_one_bad_cell_does_not_stop_a_price_waterfall(self):
-        cell = "[" * 20000 + "]" * 20000
-        rows = "customer_id,list_price,cadence,discount_steps_json\na,100,annual,[]\nb,100,annual," + cell + "\n"
-        result = run("skills/pricing/scripts/pocket_price_waterfall.py", ["--stdin"], rows)
-        self.assertNotIn("Traceback", result.stderr)
-        self.assertIn("Skipping row 3", result.stderr)
+    def test_a_huge_but_finite_amount_still_scores(self):
+        draft = (ROOT / "skills/pricing/examples/anchor-good.json").read_text(encoding="utf-8")
+        draft = re.sub(r'"amount": [\d.]+', '"amount": 1000000000000001', draft, count=1)
+        self.assertEqual(run("skills/pricing/scripts/score_anchor.py", ["--stdin"], draft).returncode, 0)
 
     def test_an_impossible_amount_is_not_a_number(self):
         cases = [
@@ -155,7 +156,7 @@ class ExtremeJson(unittest.TestCase):
 
     def test_no_scorer_is_left_out(self):
         reads_json = {str(p.relative_to(ROOT)) for p in (ROOT / "skills").rglob("scripts/*.py")
-                      if re.search(r"json\.loads?\(", p.read_text(encoding="utf-8"))}
+                      if re.search(r"\bloads?\s*\(", p.read_text(encoding="utf-8"))}
         self.assertEqual(reads_json, set(STDIN) | set(FILES) | OWN_TEST)
 
 

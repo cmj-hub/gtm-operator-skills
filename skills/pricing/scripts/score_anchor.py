@@ -110,7 +110,7 @@ def text(value: object) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-MAX_AMOUNT = 1e15  # above this is a typo or infinity, not a price
+MAX_AMOUNT = 1e100  # refuses infinity and integers too large for a float
 
 
 def yearly(block: object) -> float | None:

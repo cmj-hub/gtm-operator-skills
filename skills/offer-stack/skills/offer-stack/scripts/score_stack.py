@@ -116,7 +116,7 @@ def text(value: object) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-MAX_AMOUNT = 1e15  # above this is a typo or infinity, not money or a count
+MAX_AMOUNT = 1e100  # refuses infinity and keeps count x cost x people finite
 
 
 def number(value: object) -> float | None:

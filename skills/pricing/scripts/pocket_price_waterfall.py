@@ -286,12 +286,14 @@ def main():
         fail_input("pass --file or --stdin")
 
     per_customer = []
+    skipped = 0
     reader = csv.DictReader(text.splitlines())
     for line_no, row in enumerate(reader, start=2):
         try:
             per_customer.append(compute_pocket(row))
         except (ValueError, KeyError, TypeError, AttributeError,
-                ZeroDivisionError, RecursionError):
+                ZeroDivisionError, OverflowError, RecursionError):
+            skipped += 1
             print(
                 f"Skipping row {line_no}: bad number or missing column",
                 file=sys.stderr,
@@ -327,6 +329,8 @@ def main():
     if args.print_summary:
         print("\n— Pocket-Price Waterfall Summary —", file=sys.stderr)
         print("\n".join(summary_lines(cohort)), file=sys.stderr)
+    if skipped:
+        print(f"Next: fix the {skipped} skipped row(s) and run this again.", file=sys.stderr)
     return 1 if refused else 0
 
 
