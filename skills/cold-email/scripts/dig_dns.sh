@@ -18,6 +18,7 @@ SELECTOR="${2:-default}"
 if [[ -z "$DOMAIN" ]]; then
     echo "Usage: $0 <sending-domain> [dkim-selector]" >&2
     echo "Example: $0 outreach.acme.com default" >&2
+    echo "Next: fix the input to match the mode doc, then run this again." >&2
     exit 2
 fi
 
@@ -25,6 +26,7 @@ if ! command -v dig >/dev/null 2>&1; then
     echo "ERROR: dig is required but not installed." >&2
     echo "  macOS: brew install bind" >&2
     echo "  Ubuntu/Debian: apt install dnsutils" >&2
+    echo "Next: fix the input to match the mode doc, then run this again." >&2
     exit 2
 fi
 

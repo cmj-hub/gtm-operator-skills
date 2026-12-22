@@ -1,5 +1,7 @@
 # Changelog
 
+- Bad-input scorer errors, including CLI usage errors, end stderr with a `Next:` line.
+
 ## Unreleased
 
 ### Changed

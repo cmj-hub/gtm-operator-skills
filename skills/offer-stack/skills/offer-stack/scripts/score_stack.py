@@ -68,8 +68,18 @@ SATISFACTION = (
 ASSUMPTION_RE = re.compile(r"^\s*(assum|guess|estimate|tbd|unknown)", re.I)
 
 
+class InputParser(argparse.ArgumentParser):
+    """Reject usage errors without echoing the supplied arguments."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(2, "error: invalid arguments; see --help\n"
+                     "Next: fix the input to match the mode doc, then run this again.\n")
+
+
 def fail_input(message: str) -> None:
     print(f"error: {message}", file=sys.stderr)
+    print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
     raise SystemExit(2)
 
 
@@ -81,10 +91,14 @@ def read_payload(args: argparse.Namespace) -> dict:
     else:
         path = Path(args.file)
         if not path.is_file():
-            fail_input(f"file not found: {path}")
-        if path.stat().st_size > MAX_INPUT_BYTES:
+            fail_input("file not found")
+        try:
+            too_large = path.stat().st_size > MAX_INPUT_BYTES
+            raw = b"" if too_large else path.read_bytes()
+        except OSError:
+            fail_input("cannot read file")
+        if too_large:
             fail_input("file is too large")
-        raw = path.read_bytes()
     if len(raw) > MAX_INPUT_BYTES:
         fail_input("input is too large")
     if raw.startswith(b"\xef\xbb\xbf"):
@@ -261,7 +275,7 @@ def score(data: dict) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
+    parser = InputParser(
         prog="score_stack",
         description="Score an offer stack against the pains the buyer has numbered.",
         epilog="Example: python3 scripts/score_stack.py --file examples/stack-good.json",

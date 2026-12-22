@@ -1,5 +1,7 @@
 # Changelog
 
+- Bad-input scorer errors, including CLI usage errors, end stderr with a `Next:` line.
+
 ## 0.2.0 — 2026-10-10
 
 - Print one to three real gaps. A healthy page can print one. No filler third gap.

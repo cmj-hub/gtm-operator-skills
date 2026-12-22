@@ -77,7 +77,10 @@ class ReviewRegressions(unittest.TestCase):
             with self.assertRaises(SystemExit) as result:
                 module.load_payload(argparse.Namespace(file='unused', stdin=False))
         self.assertEqual(result.exception.code, 2)
-        self.assertEqual(errors.getvalue(), 'error: invalid JSON\n')
+        self.assertEqual(
+            errors.getvalue(),
+            'error: invalid JSON\n'
+            'Next: fix the input to match the mode doc, then run this again.\n')
 
     def test_hostname_case_does_not_create_separate_postings(self):
         obj = dict(TYPED['hiring_surge'], count=3)

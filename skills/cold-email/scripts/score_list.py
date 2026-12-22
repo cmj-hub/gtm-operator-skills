@@ -104,8 +104,18 @@ STAGE_RE = re.compile(
 )
 
 
+class InputParser(argparse.ArgumentParser):
+    """Reject usage errors without echoing the supplied arguments."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(2, "error: invalid arguments; see --help\n"
+                     "Next: fix the input to match the mode doc, then run this again.\n")
+
+
 def fail_input(message: str) -> None:
     print(f"error: {message}", file=sys.stderr)
+    print('Next: fix the input to match the mode doc, then run this again.', file=sys.stderr)
     raise SystemExit(2)
 
 
@@ -116,14 +126,14 @@ def fail_input(message: str) -> None:
 def read_text(path: Path) -> str:
     try:
         if not path.is_file():
-            fail_input(f"cannot read {path.name}")
+            fail_input("cannot read the file")
         if path.stat().st_size > MAX_INPUT_BYTES:
-            fail_input(f"{path.name} is too large")
+            fail_input("the file is too large")
         return path.read_text(encoding="utf-8-sig")
     except UnicodeDecodeError:
-        fail_input(f"{path.name} is not UTF-8 text")
+        fail_input("the file is not UTF-8 text")
     except OSError:
-        fail_input(f"cannot read {path.name}")
+        fail_input("cannot read the file")
     return ""  # unreachable
 
 
@@ -188,9 +198,9 @@ def load_brand_config(path: Optional[Path]) -> dict:
     try:
         data = json.loads(read_text(path))
     except json.JSONDecodeError:
-        fail_input(f"{path.name} is not valid JSON")
+        fail_input("the file is not valid JSON")
     if not isinstance(data, dict):
-        fail_input(f"{path.name} must be a JSON object")
+        fail_input("the file must be a JSON object")
     return data
 
 
@@ -532,7 +542,7 @@ def write_split(path: Path, rows: List[Dict[str, str]], header: List[str], res: 
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
+    parser = InputParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="example: python3 scripts/score_list.py --file /path/to/your-private-input.csv "

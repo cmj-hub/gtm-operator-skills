@@ -1,5 +1,7 @@
 # Changelog
 
+- Bad-input scorer errors, including CLI usage errors, end stderr with a `Next:` line.
+
 ## 0.7.0 — 2026-10-04
 
 - The draft lives at `gtm/sequence.json` (the suite's shared work folder), not `draft.json`.
