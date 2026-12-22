@@ -1,8 +1,8 @@
 ---
 name: cold-email
-description: "Write and check a signal-anchored B2B cold email: first touch under 90 words with a binary ask, follow-ups, subject lines, spam lint, deliverability, send-list cleanup, reply triage. Use when the user says: \"write a cold email\", \"nobody is replying to my emails\", \"will this hit spam\", \"is my domain ready to send\", \"score this reply\". For a give-first offer, see sales-offer. For who to contact, see prospect-list. For post-opt-in email, see email-sequence."
-argument-hint: "[write | sequence | subject | lint | deliverability | list | reply | nurture | audit | rhythm | status | setup]"
-allowed-tools: Read Write(./gtm/**) Grep Glob WebFetch Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/score_letter.py:*) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/spam_word_lint.py:*) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/score_subject_line.py:*) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check_deliverability.py:*) Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/dig_dns.sh:*) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/score_list.py:*) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/score_reply.py:*) Bash(dig:*) Bash(host:*) Bash(nslookup:*)
+description: "Write and check a signal-anchored B2B cold email: first touch under 90 words with a binary ask, follow-ups, subject lines, spam lint, deliverability, a weekly domain keep/cancel/buy plan, A/B tests, send-list cleanup, reply triage. Use when the user says: \"write a cold email\", \"nobody is replying to my emails\", \"will this hit spam\", \"is my domain ready to send\", \"which domains should I cancel\", \"did my test win\", \"score this reply\". For a give-first offer, see sales-offer. For who to contact, see prospect-list. For post-opt-in email, see email-sequence."
+argument-hint: "[write | sequence | subject | lint | deliverability | list | reply | nurture | audit | rhythm | fleet | test | status | setup]"
+allowed-tools: Read Write(./gtm/**) Grep Glob WebFetch Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/score_letter.py:*) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/spam_word_lint.py:*) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/score_subject_line.py:*) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/check_deliverability.py:*) Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/dig_dns.sh:*) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/score_list.py:*) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/score_reply.py:*) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/score_fleet.py:*) Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/score_experiment.py:*) Bash(dig:*) Bash(host:*) Bash(nslookup:*)
 license: MIT
 models: ""
 ---
@@ -64,13 +64,16 @@ Read the mode file with the Read tool and follow it.
 | `nurture`, "re-engage cold or stalled prospects" (not opted in) | [modes/nurture.md](modes/nurture.md) |
 | `audit`, "audit my outbound program" | [modes/audit.md](modes/audit.md) |
 | `rhythm`, "this week's queue", "Friday review" | [modes/rhythm.md](modes/rhythm.md) |
+| `fleet`, "which domains should I cancel", "how many domains to buy" | [modes/fleet.md](modes/fleet.md) |
+| `test`, "set up an A/B test", "did my test win" | [modes/test.md](modes/test.md) |
 | "Review / score this draft" | `cold-email-reviewer` agent |
 
 Files the modes write in the operator's project go under `gtm/` at the
 project root (create it if missing): `gtm/letter.json` (the draft:
 `public_signal`, `subject`, `letter`), `gtm/send-list.csv` (the send
 list; `--write` adds `.cleaned.csv` and `.removed.csv` beside it), and
-`gtm/replies.jsonl` (one reply per line). `brand-config.json` and
+`gtm/replies.jsonl` (one reply per line), `gtm/fleet.json` (sending
+domains and their numbers) and `gtm/experiment.json` (one test card). `brand-config.json` and
 `SOUL.md` stay at the project root.
 
 ## Core principles (the JMC stance)
@@ -174,6 +177,8 @@ bad input. On a pass the last line names the next step.
 | `score_reply.py` | reply |
 | `score_list.py` | list |
 | `check_deliverability.py`, `dig_dns.sh` | deliverability |
+| `score_fleet.py` | fleet |
+| `score_experiment.py` | test |
 
 ## Works with the suite
 

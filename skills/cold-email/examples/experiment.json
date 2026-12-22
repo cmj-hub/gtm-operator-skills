@@ -1,0 +1,15 @@
+{
+  "hypothesis": "Offering a pipeline diagnosis lifts positive replies over offering a general introduction.",
+  "type": "offer",
+  "changes": [
+    "offer"
+  ],
+  "metric": "positive_reply_rate",
+  "baseline_rate": 0.02,
+  "lift": 0.5,
+  "min_sent_per_arm": 3823,
+  "arms": {
+    "baseline": "general introduction offer",
+    "variant": "pipeline diagnosis offer"
+  }
+}

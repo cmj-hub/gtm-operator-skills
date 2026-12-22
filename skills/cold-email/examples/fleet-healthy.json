@@ -1,0 +1,11 @@
+{
+  "as_of": "2026-12-10",
+  "daily_target": 60,
+  "per_domain_daily": 20,
+  "domains": [
+    {"domain": "tryacme.example", "status": "active", "first_send": "2026-08-03", "sent": 1240, "replies": 19, "bounces": 11, "bounces_recipient": 8, "bounces_sender": 1, "auth": "pass", "blocklisted": false},
+    {"domain": "getacme.example", "status": "active", "first_send": "2026-08-03", "sent": 1195, "replies": 15, "bounces": 9, "bounces_recipient": 7, "bounces_sender": 0, "auth": "pass", "blocklisted": false},
+    {"domain": "acmehq.example", "status": "active", "first_send": "2026-09-14", "sent": 860, "replies": 10, "bounces": 7, "bounces_recipient": 5, "bounces_sender": 1, "auth": "pass", "blocklisted": false},
+    {"domain": "useacme.example", "status": "reserve", "first_send": "2026-10-20", "sent": 0, "replies": 0, "bounces": 0, "auth": "pass"}
+  ]
+}
