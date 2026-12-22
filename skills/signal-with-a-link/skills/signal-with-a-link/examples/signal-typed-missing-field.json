@@ -1,0 +1,9 @@
+{
+  "company": "Northwind",
+  "type": "new_in_role",
+  "event": "Announced Sam Rivera as the new Head of Revenue",
+  "url": "https://news.northwind.example/sam-rivera-head-of-revenue",
+  "date": "2026-09-25",
+  "person": "Sam Rivera",
+  "role": "Head of Revenue"
+}

@@ -1,0 +1,16 @@
+{
+  "company": "Northwind",
+  "type": "hiring_surge",
+  "event": "Opened four sales roles in about a week",
+  "url": "https://careers.northwind.example/sales",
+  "date": "2026-10-06",
+  "department": "Sales",
+  "count": 4,
+  "window_days": 14,
+  "postings": [
+    {"url": "https://careers.northwind.example/sales/account-executive", "date": "2026-09-28"},
+    {"url": "https://careers.northwind.example/sales/sales-engineer", "date": "2026-09-30"},
+    {"url": "https://careers.northwind.example/sales/sdr-lead", "date": "2026-10-02"},
+    {"url": "https://careers.northwind.example/sales/revenue-ops", "date": "2026-10-06"}
+  ]
+}
