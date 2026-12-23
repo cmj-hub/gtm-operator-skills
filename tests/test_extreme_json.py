@@ -245,7 +245,11 @@ class ExtremeJson(unittest.TestCase):
             (cold + "scripts/score_letter.py", cold + "examples/letter-good.json", [("letter",)]),
             ("skills/psp/scripts/score_psp.py", "skills/psp/examples/good.json", [("pain",)]),
         ]
-        jobs = []
+        jobs = [
+            (cold + "scripts/score_subject_line.py", ["--stdin"], json.dumps({"subject": "\ud800"})),
+            (cold + "scripts/spam_word_lint.py", ["--stdin"], json.dumps({"subject": "HELLO\ud800", "body": "hi"})),
+            ("skills/evp/scripts/score_evp.py", ["--stdin"], json.dumps({"evp": "\ud800"})),
+        ]
         for script, example, spots in cases:
             for keys in spots:
                 data = json.loads((ROOT / example).read_text(encoding="utf-8"))
@@ -269,14 +273,18 @@ class ExtremeJson(unittest.TestCase):
                 self.assertNotIn("Traceback", result.stderr)
                 self.assertIn("Next:", result.stdout)
 
-    def test_a_list_with_a_broken_unicode_escape_can_be_split(self):
-        rows = self.tmp / "split.jsonl"
-        rows.write_text("\n".join(json.dumps(row) for row in (
-            {"email": "a@example.com", "company": "C\ud800"}, {"email": "a\ud800@example.com", "company": "D"})) + "\n")
-        result = run("skills/cold-email/scripts/score_list.py", ["--file", str(rows), "--write"])
-        self.assertIn(result.returncode, (0, 1), result.stderr[-300:])
-        self.assertIn("a@example.com", (self.tmp / "split.cleaned.csv").read_text(encoding="utf-8"))
-        self.assertIn("a?@example.com", (self.tmp / "split.removed.csv").read_text(encoding="utf-8"))
+    def test_every_pack_script_that_takes_input_can_print_any_text(self):
+        # The cases above only reach the drafts they name. This catches a new script that forgets.
+        missing = []
+        for path in sorted(ROOT.glob("**/scripts/*.py")):
+            name = path.relative_to(ROOT)
+            # skill_link_scan.py is bundled unchanged from its source, and prints only what it read as UTF-8.
+            if name.parts[0] in ("scripts", ".github") or name.name == "skill_link_scan.py":
+                continue
+            source = path.read_text(encoding="utf-8")
+            if "parse_args(" in source and 'sys.stdout.reconfigure(errors="replace")' not in source:
+                missing.append(str(name))
+        self.assertEqual(missing, [])
 
     def test_tools_that_read_other_files_treat_it_as_unreadable(self):
         audit = self.load("skill-audit/skills/skill-audit/scripts/audit.py", "audit_extreme_json")

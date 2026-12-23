@@ -59,7 +59,7 @@ class PricingBadInput(unittest.TestCase):
 
     def test_wtp_skips_a_cell_that_is_not_a_finite_number(self):
         clean = run_native("wtp_distribution.py", ["--input", "private-input"], wtp_rows())
-        for value in ("nan", "inf", "-inf", "1e999"):
+        for value in ("nan", "inf", "-inf", "1e999", "1e308"):
             for column in ("too_cheap", "bargain", "expensive", "too_expensive"):
                 rows = wtp_rows(7)
                 rows[6][column] = value

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Scoring behaviour: whole-word lexicons, acronyms, reply routing, list scoring."""
 
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -127,6 +129,29 @@ class ListScoring(unittest.TestCase):
         data = self.score()
         na = {a["axis"] for a in data["axes"] if a["score"] is None}
         self.assertEqual(na, {"role-fit", "exclusion", "company-stage"})
+
+    def test_write_split_replaces_text_a_file_cannot_hold(self):
+        target, streams = module("score_list.py"), []
+
+        def fake_open(path, mode, newline, encoding, errors="strict"):
+            streams.append(io.TextIOWrapper(io.BytesIO(), encoding=encoding, errors=errors, write_through=True))
+            return contextlib.nullcontext(streams[-1])
+
+        class FakeWriter:
+            def __init__(self, stream, **_):
+                self.stream = stream
+
+            def writeheader(self):
+                pass
+
+            def writerow(self, row):
+                self.stream.write(row["company"])
+
+        rows = [{"company": "Kept\ud800"}, {"company": "Cut\ud800"}]
+        result = MagicMock(remove=[MagicMock(row=2, reason="r")])
+        with patch.object(Path, "open", fake_open), patch.object(target.csv, "DictWriter", FakeWriter):
+            target.write_split(Path("private-input.csv"), rows, ["company"], result)
+        self.assertEqual([s.buffer.getvalue() for s in streams], [b"Kept?", b"Cut?"])
 
     def test_write_splits_files(self):
         target = module("score_list.py")

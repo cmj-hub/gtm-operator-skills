@@ -120,6 +120,8 @@ def main(argv: list[str] | None = None) -> int:
     entire.add_argument("--design", required=True)
 
     args = parser.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
     if not hasattr(sys, "stdlib_module_names"):
         print("Refusal: check_pack needs Python 3.10 or newer")
         return 1

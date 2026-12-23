@@ -1,6 +1,7 @@
 # Changelog
 
 - Bad-input scorer errors, including CLI usage errors, end stderr with a `Next:` line.
+- A broken Unicode escape in the input prints as `?` instead of crashing the script.
 
 ## 0.2.0 — 2026-10-10
 

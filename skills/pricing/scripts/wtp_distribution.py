@@ -117,11 +117,14 @@ def write_output(path: str, text: str) -> None:
         fail_input("cannot write output")
 
 
+MAX_PRICE = 1e12  # larger cells are typos, and near 1e308 the medians overflow to infinity
+
+
 def finite(cell) -> float:
-    """float() that also refuses nan and infinity, which would move the thresholds."""
+    """float() that also refuses nan, infinity and absurd sizes, which would move the thresholds."""
     value = float(cell)
-    if not math.isfinite(value):
-        raise ValueError("not a finite number")
+    if not math.isfinite(value) or abs(value) > MAX_PRICE:
+        raise ValueError("not a usable price")
     return value
 
 
@@ -307,6 +310,8 @@ def main():
         help="Split analysis per PSP (requires 'psp' column in CSV)",
     )
     args = p.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
 
     if args.stdin and args.file:
         fail_input("pass --file or --stdin, not both")

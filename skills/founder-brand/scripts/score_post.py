@@ -604,6 +604,8 @@ def main() -> int:
     parser.add_argument("--format", dest="format", default="text", choices=["text", "json"],
                         help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
 
     used: List[str] = []
     refused: List[str] = []

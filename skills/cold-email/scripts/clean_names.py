@@ -751,6 +751,8 @@ def run_main() -> int:
                         help=f"Maximum compound given-name words, not counting particles, with a separate surname (default {DEFAULT_COMPOUND_MAX_WORDS})")
     parser.add_argument("--write", action="store_true", help="Write <input>.names.jsonl with the cleaned values")
     args = parser.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
 
     if not re.fullmatch(r"[0-9]{1,2}", args.acronym_max) or not 1 <= int(args.acronym_max) <= 10:
         fail_input("--acronym-max must be a whole number from 1 to 10")
