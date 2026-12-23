@@ -206,6 +206,8 @@ def main() -> int:
     p.add_argument("--stdin", action="store_true", help="Read the JSON draft from stdin")
     p.add_argument("--json", action="store_true", help="Print one JSON object instead of text")
     args = p.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
 
     if args.file and args.stdin:
         fail_input("pass --file or --stdin, not both")

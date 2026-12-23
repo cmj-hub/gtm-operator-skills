@@ -40,6 +40,7 @@ thresholds (n=30+ recommended).
 import argparse
 import csv
 import json
+import math
 import statistics
 import sys
 from pathlib import Path
@@ -114,6 +115,14 @@ def write_output(path: str, text: str) -> None:
         raise
     except OSError:
         fail_input("cannot write output")
+
+
+def finite(cell) -> float:
+    """float() that also refuses nan and infinity, which would move the thresholds."""
+    value = float(cell)
+    if not math.isfinite(value):
+        raise ValueError("not a finite number")
+    return value
 
 
 def cumulative_distribution(values: list, prices: list, direction: str) -> list:
@@ -315,10 +324,10 @@ def main():
             responses.append({
                 "respondent_id": row["respondent_id"],
                 "psp": row.get("psp") or "default",
-                "too_cheap": float(row["too_cheap"]),
-                "bargain": float(row["bargain"]),
-                "expensive": float(row["expensive"]),
-                "too_expensive": float(row["too_expensive"]),
+                "too_cheap": finite(row["too_cheap"]),
+                "bargain": finite(row["bargain"]),
+                "expensive": finite(row["expensive"]),
+                "too_expensive": finite(row["too_expensive"]),
             })
         except (ValueError, KeyError, TypeError):
             print(

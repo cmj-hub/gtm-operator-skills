@@ -5,6 +5,8 @@
 - `decoy_validator.py` treats a price too large to compute as bad input (exit 2), not a crash.
 - `pocket_price_waterfall.py` skips a row whose discount cell cannot be parsed, calculated, totalled or printed, and still scores the other rows. When rows are skipped, stderr ends with a `Next:` line.
 - `score_anchor.py`: an amount over 1e100, infinity or NaN counts as no number, instead of crashing or passing as an anchor.
+- `score_anchor.py`, `score_price.py` and `pocket_price_waterfall.py --text` print a broken Unicode escape as `?` instead of crashing.
+- `wtp_distribution.py` skips a row whose price is NaN or infinity. It used to report a wrong price range.
 
 ## Unreleased — public sample withdrawal
 

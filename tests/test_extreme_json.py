@@ -228,6 +228,56 @@ class ExtremeJson(unittest.TestCase):
                     self.assertNotIn("Traceback", result.stderr)
                     self.assertTrue((result.stdout + result.stderr).strip().splitlines()[-1].startswith("Next:"))
 
+    def test_a_broken_unicode_escape_still_prints(self):
+        # JSON accepts a lone surrogate, but printing one as UTF-8 raises UnicodeEncodeError.
+        stack, proof = "skills/offer-stack/skills/offer-stack/", "skills/proof-assets/skills/proof-assets/"
+        guard, price, cold = "skills/gtm-guardrails/skills/gtm-guardrails/", "skills/pricing/", "skills/cold-email/"
+        cases = [
+            (stack + "scripts/score_stack.py", stack + "examples/stack-good.json",
+             [("currency",), ("pains", 0, "id"), ("pains", 0, "unit"), ("components", 0, "removes", 0)]),
+            (price + "scripts/score_anchor.py", price + "examples/anchor-good.json", [("frame",)]),
+            (price + "scripts/score_price.py", price + "examples/price-good.json",
+             [("value_metric",), ("contrast_set", 0), ("tribunal",)]),
+            (proof + "scripts/score_proof.py", proof + "examples/proof-vague.json",
+             [("assets", 0, "id"), ("assets", 0, "type")]),
+            (guard + "scripts/score_guardrails.py", guard + "examples/guardrails-open-crm.json",
+             [("settings", "permissions", "allow", 0)]),
+            (cold + "scripts/score_letter.py", cold + "examples/letter-good.json", [("letter",)]),
+            ("skills/psp/scripts/score_psp.py", "skills/psp/examples/good.json", [("pain",)]),
+        ]
+        jobs = []
+        for script, example, spots in cases:
+            for keys in spots:
+                data = json.loads((ROOT / example).read_text(encoding="utf-8"))
+                spot = data
+                for key in keys[:-1]:
+                    spot = spot[key]
+                spot[keys[-1]] = str(spot[keys[-1]]) + " \ud800"
+                jobs.append((script, ["--stdin"], json.dumps(data)))
+        for name, script, flag, rows in (
+            ("list", "score_list.py", "--file", [{"email": "a\ud800@example.com", "company": "C"}]),
+            ("replies", "score_reply.py", "--batch", [{"body": "sounds good", "id": "r\ud800"}]),
+        ):
+            path = self.tmp / (name + ".jsonl")
+            path.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
+            jobs.append((cold + "scripts/" + script, [flag, str(path)], None))
+        with ThreadPoolExecutor(4) as pool:
+            results = list(pool.map(lambda job: run(*job), jobs))
+        for (script, _, _), result in zip(jobs, results):
+            with self.subTest(script=script):
+                self.assertIn(result.returncode, (0, 1), result.stderr[-300:])
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertIn("Next:", result.stdout)
+
+    def test_a_list_with_a_broken_unicode_escape_can_be_split(self):
+        rows = self.tmp / "split.jsonl"
+        rows.write_text("\n".join(json.dumps(row) for row in (
+            {"email": "a@example.com", "company": "C\ud800"}, {"email": "a\ud800@example.com", "company": "D"})) + "\n")
+        result = run("skills/cold-email/scripts/score_list.py", ["--file", str(rows), "--write"])
+        self.assertIn(result.returncode, (0, 1), result.stderr[-300:])
+        self.assertIn("a@example.com", (self.tmp / "split.cleaned.csv").read_text(encoding="utf-8"))
+        self.assertIn("a?@example.com", (self.tmp / "split.removed.csv").read_text(encoding="utf-8"))
+
     def test_tools_that_read_other_files_treat_it_as_unreadable(self):
         audit = self.load("skill-audit/skills/skill-audit/scripts/audit.py", "audit_extreme_json")
         checker = self.load("build-pack/scripts/check_pack.py", "check_pack_extreme_json")

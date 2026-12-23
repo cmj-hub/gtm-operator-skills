@@ -105,7 +105,7 @@ def write_output(path: str, text: str) -> None:
     try:
         if dest.exists() and not dest.is_file():
             fail_input("not a file")
-        dest.write_text(text)
+        dest.write_text(text, errors="replace")
     except SystemExit:
         raise
     except OSError:
@@ -275,6 +275,8 @@ def main():
     )
     p.set_defaults(format="json")
     args = p.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
 
     if args.stdin and args.file:
         fail_input("pass --file or --stdin, not both")

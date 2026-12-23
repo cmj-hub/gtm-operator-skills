@@ -57,6 +57,37 @@ class PricingBadInput(unittest.TestCase):
         self.assertNotIn(PROBE, result.stderr + result.stdout)
         self.assertIn("bad number or missing column", result.stderr)
 
+    def test_wtp_skips_a_cell_that_is_not_a_finite_number(self):
+        clean = run_native("wtp_distribution.py", ["--input", "private-input"], wtp_rows())
+        for value in ("nan", "inf", "-inf", "1e999"):
+            for column in ("too_cheap", "bargain", "expensive", "too_expensive"):
+                rows = wtp_rows(7)
+                rows[6][column] = value
+                with self.subTest(value=value, column=column):
+                    result = run_native("wtp_distribution.py", ["--input", "private-input"], rows)
+                    self.assertEqual(result.returncode, 0)
+                    self.assertEqual(result.stderr, "Skipping row 8: bad number or missing column\n")
+                    self.assertEqual(result.stdout, clean.stdout)
+
+    def test_wtp_refuses_when_too_few_finite_rows_are_left(self):
+        rows = wtp_rows(5)
+        rows[0]["bargain"] = "nan"
+        result = run_native("wtp_distribution.py", ["--input", "private-input"], rows)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Only 4 responses", result.stdout)
+
+    def test_waterfall_text_prints_a_broken_unicode_escape(self):
+        rows = waterfall_rows()
+        rows[1]["discount_steps_json"] = '[{"name": "x\\ud800", "pct": 0.1, "reason": "r"}]'
+        printed = run_native("pocket_price_waterfall.py", ["--input", "private-input", "--text"], rows)
+        self.assertEqual(printed.returncode, 0, printed.stderr)
+        self.assertIn("x?", printed.stdout)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "waterfall.txt"
+            result = run_native("pocket_price_waterfall.py", ["--input", "private-input", "--text", "--output", str(out)], rows)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("x?", out.read_text(encoding="utf-8"))
+
     def test_wtp_missing_file(self):
         result = run("wtp_distribution.py", ["--input", str(ROOT / "no-such.csv")])
         self.assertEqual(result.returncode, 2)

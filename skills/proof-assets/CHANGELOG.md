@@ -2,6 +2,7 @@
 
 - Bad-input scorer errors, including CLI usage errors, end stderr with a `Next:` line.
 - JSON nested too deeply, or holding a number too long to parse, is bad input (exit 2 and a `Next:` line), not a crash.
+- A draft with a broken Unicode escape prints it as `?` instead of crashing the scorer.
 
 ## 0.1.0 (2026-10-17)
 
