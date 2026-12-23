@@ -615,6 +615,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--careers-url", help="URL to cite as the careers page")
     parser.add_argument("--json", action="store_true", dest="as_json")
     args = parser.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
 
     extra = {}
     if args.html_file:

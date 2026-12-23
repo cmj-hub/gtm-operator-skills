@@ -526,13 +526,13 @@ def write_split(path: Path, rows: List[Dict[str, str]], header: List[str], res: 
     stem = path.with_suffix("")
     cleaned_path = Path(f"{stem}.cleaned.csv")
     removed_path = Path(f"{stem}.removed.csv")
-    with cleaned_path.open("w", newline="", encoding="utf-8") as fh:
+    with cleaned_path.open("w", newline="", encoding="utf-8", errors="replace") as fh:
         w = csv.DictWriter(fh, fieldnames=header, extrasaction="ignore")
         w.writeheader()
         for i, r in enumerate(rows, start=1):
             if i not in removed_rows:
                 w.writerow(r)
-    with removed_path.open("w", newline="", encoding="utf-8") as fh:
+    with removed_path.open("w", newline="", encoding="utf-8", errors="replace") as fh:
         w = csv.DictWriter(fh, fieldnames=header + ["removal_reason"], extrasaction="ignore")
         w.writeheader()
         for i, r in enumerate(rows, start=1):
@@ -557,6 +557,8 @@ def main() -> int:
     parser.add_argument("--write", action="store_true", help="Write <input>.cleaned.csv and <input>.removed.csv")
     parser.add_argument("--format", default="text", choices=["text", "json"])
     args = parser.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
 
     today = dt.date.today()
     if args.today:

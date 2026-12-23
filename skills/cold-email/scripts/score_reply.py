@@ -437,6 +437,8 @@ def main() -> int:
         help="Output format (default: text)",
     )
     args = parser.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
 
     as_json = args.json or args.format == "json"
     if args.batch and args.stdin:

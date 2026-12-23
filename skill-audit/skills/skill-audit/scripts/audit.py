@@ -418,6 +418,8 @@ def main(argv=None):
     ap.add_argument("--top", type=int, default=10, help="rows in the ranked list (default 10)")
     ap.add_argument("--json", action="store_true", help="print one JSON object")
     a = ap.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
     project = Path(a.project).resolve()
     if not project.is_dir():
         print(f"not a folder: {project}", file=sys.stderr)

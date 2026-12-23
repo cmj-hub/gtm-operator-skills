@@ -48,7 +48,9 @@ def run_native(script, args, rows, header=None):
         reads.append(path)
         return "opaque test input"  # Not a serialized sample or a physical file.
 
-    stdout, stderr = io.StringIO(), io.StringIO()
+    # Encodes like a real terminal, so text that cannot be printed fails here too.
+    stdout = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", write_through=True)
+    stderr = io.StringIO()
     with contextlib.ExitStack() as stack:
         stack.enter_context(patch.object(sys, "argv", [script, *args]))
         stack.enter_context(patch.object(target, "read_text", side_effect=private_read))
@@ -60,7 +62,7 @@ def run_native(script, args, rows, header=None):
             code = target.main()
         except SystemExit as error:
             code = error.code
-    result = subprocess.CompletedProcess([script, *args], code, stdout.getvalue(), stderr.getvalue())
+    result = subprocess.CompletedProcess([script, *args], code, stdout.buffer.getvalue().decode("utf-8"), stderr.getvalue())
     result.reads = reads
     result.reader_calls = reader.call_count
     return result

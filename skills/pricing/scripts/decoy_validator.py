@@ -322,6 +322,8 @@ def main():
     p.add_argument("--output", help="Write the output to this path instead of stdout")
     p.set_defaults(format="json")
     args = p.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
 
     use_stdin = args.stdin or args.file == "-"
     if args.stdin and args.file:

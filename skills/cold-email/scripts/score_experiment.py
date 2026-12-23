@@ -584,6 +584,8 @@ def main() -> int:
     parser.add_argument("--stdin", action="store_true", help="Read the experiment JSON from stdin")
     parser.add_argument("--json", action="store_true", help="Print the result as JSON")
     args = parser.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
 
     if args.file and args.stdin:
         fail_input("pass --file or --stdin, not both")

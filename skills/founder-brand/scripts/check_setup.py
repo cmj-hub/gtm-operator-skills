@@ -281,6 +281,8 @@ def main() -> int:
                         help=argparse.SUPPRESS)
     parser.add_argument("--today", default=None, help="Override today's date (YYYY-MM-DD)")
     args = parser.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
 
     root = Path(args.dir)
     if not root.is_dir():

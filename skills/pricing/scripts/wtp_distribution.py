@@ -40,6 +40,7 @@ thresholds (n=30+ recommended).
 import argparse
 import csv
 import json
+import math
 import statistics
 import sys
 from pathlib import Path
@@ -114,6 +115,17 @@ def write_output(path: str, text: str) -> None:
         raise
     except OSError:
         fail_input("cannot write output")
+
+
+MAX_PRICE = 1e12  # larger cells are typos, and near 1e308 the medians overflow to infinity
+
+
+def finite(cell) -> float:
+    """float() that also refuses nan, infinity and absurd sizes, which would move the thresholds."""
+    value = float(cell)
+    if not math.isfinite(value) or abs(value) > MAX_PRICE:
+        raise ValueError("not a usable price")
+    return value
 
 
 def cumulative_distribution(values: list, prices: list, direction: str) -> list:
@@ -298,6 +310,8 @@ def main():
         help="Split analysis per PSP (requires 'psp' column in CSV)",
     )
     args = p.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
 
     if args.stdin and args.file:
         fail_input("pass --file or --stdin, not both")
@@ -315,10 +329,10 @@ def main():
             responses.append({
                 "respondent_id": row["respondent_id"],
                 "psp": row.get("psp") or "default",
-                "too_cheap": float(row["too_cheap"]),
-                "bargain": float(row["bargain"]),
-                "expensive": float(row["expensive"]),
-                "too_expensive": float(row["too_expensive"]),
+                "too_cheap": finite(row["too_cheap"]),
+                "bargain": finite(row["bargain"]),
+                "expensive": finite(row["expensive"]),
+                "too_expensive": finite(row["too_expensive"]),
             })
         except (ValueError, KeyError, TypeError):
             print(

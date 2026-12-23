@@ -530,6 +530,8 @@ def main() -> int:
         help="Output format (default: text)",
     )
     args = parser.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
 
     if args.file and args.stdin:
         fail_input("pass --file or --stdin, not both")

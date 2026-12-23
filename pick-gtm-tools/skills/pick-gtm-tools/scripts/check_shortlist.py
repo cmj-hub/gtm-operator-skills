@@ -83,6 +83,8 @@ def main(argv: list[str] | None = None) -> int:
     source.add_argument("--stdin", action="store_true", help="read the shortlist from stdin")
     parser.add_argument("--json", action="store_true", help="print one JSON object")
     args = parser.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
 
     text = read_input(args)
     if text is None:

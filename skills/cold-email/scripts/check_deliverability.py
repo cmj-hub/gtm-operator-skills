@@ -543,6 +543,8 @@ def main() -> int:
     parser.add_argument("--json", action="store_true", help="Print one JSON object")
     parser.add_argument("--format", default="text", choices=["text", "json"])
     args = parser.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
 
     raw_domain, raw_selector = args.domain, args.selector
     if args.file or args.stdin:
